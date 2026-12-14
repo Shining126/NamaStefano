@@ -47,6 +47,9 @@ public class PrefsManager {
     public static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/Shining126/NamaStefano/refs/heads/main/version.json";
 
+    /** Prefisso della vecchia repository OTA dismessa, migrato automaticamente al nuovo URL. */
+    private static final String LEGACY_UPDATE_REPO = "shining126/stefanneithor-updates";
+
     /** Brand predefiniti sempre presenti e non eliminabili dall'utente. */
     public static final String[] DEFAULT_BRANDS = {"Google", "Samsung", "Motorola", "Xiaomi"};
 
@@ -230,14 +233,33 @@ public class PrefsManager {
         prefs.edit().putString(KEY_API_KEY, apiKey != null ? apiKey.trim() : "").apply();
     }
 
-    /** Restituisce l'URL del manifest OTA salvato, oppure quello predefinito se vuoto. */
+    /**
+     * Restituisce l'URL del manifest OTA salvato, oppure quello predefinito se vuoto.
+     * Migra automaticamente eventuali vecchi URL salvati dalla repository precedente {@code StefanNeithor-updates}.
+     */
     public String getUpdateUrl() {
         String saved = prefs.getString(KEY_UPDATE_URL, "").trim();
-        return saved.isEmpty() ? DEFAULT_UPDATE_URL : saved;
+        if (saved.isEmpty()) {
+            return DEFAULT_UPDATE_URL;
+        }
+        if (isLegacyUpdateUrl(saved)) {
+            prefs.edit().putString(KEY_UPDATE_URL, DEFAULT_UPDATE_URL).apply();
+            return DEFAULT_UPDATE_URL;
+        }
+        return saved;
     }
 
+    /** Salva l'URL del manifest OTA, convertendo al nuovo URL se corrisponde alla vecchia repository. */
     public void setUpdateUrl(String url) {
-        prefs.edit().putString(KEY_UPDATE_URL, url != null ? url.trim() : "").apply();
+        String clean = url != null ? url.trim() : "";
+        if (isLegacyUpdateUrl(clean)) {
+            clean = DEFAULT_UPDATE_URL;
+        }
+        prefs.edit().putString(KEY_UPDATE_URL, clean).apply();
+    }
+
+    private boolean isLegacyUpdateUrl(String url) {
+        return url != null && url.toLowerCase(Locale.ROOT).contains(LEGACY_UPDATE_REPO);
     }
 
     public boolean isAutoCheckUpdate() {
