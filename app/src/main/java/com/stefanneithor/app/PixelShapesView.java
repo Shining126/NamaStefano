@@ -35,7 +35,7 @@ public class PixelShapesView extends View {
     private static final int SHAPE_SQUIRCLE = 3;
     private static final int SHAPE_DIAMOND = 4;
     private static final int SHAPE_SUNBURST_12 = 5;
-    private static final int SHAPE_COUNT = 6;
+    public static final int SHAPE_COUNT = 6;
     /** Numero di vertici campionati lungo i 360° per approssimare il contorno curvo. */
     private static final int SEGMENTS = 72;
 
@@ -85,15 +85,21 @@ public class PixelShapesView extends View {
 
     /** Crea la vista hero a tutto schermo con le 6 forme decorative blu/azzurre. */
     public static PixelShapesView createWelcomeHero(Context context) {
-        return new PixelShapesView(context, MODE_WELCOME_HERO, Color.TRANSPARENT);
+        return new PixelShapesView(context, MODE_WELCOME_HERO, Color.TRANSPARENT, SHAPE_SCALLOP_8);
     }
 
     /** Crea un singolo badge animato del colore specificato per l'intestazione degli step dell'onboarding. */
     public static PixelShapesView createStepBadge(Context context, int fillColor) {
-        return new PixelShapesView(context, MODE_STEP_BADGE, fillColor);
+        return new PixelShapesView(context, MODE_STEP_BADGE, fillColor, SHAPE_SCALLOP_8);
     }
 
-    private PixelShapesView(Context context, int mode, int badgeColor) {
+    /** Crea un singolo badge animato partendo dalla forma geometrica indicata (0..{@link #SHAPE_COUNT}-1). */
+    public static PixelShapesView createStepBadge(Context context, int fillColor, int startShapeIndex) {
+        int safeIdx = ((startShapeIndex % SHAPE_COUNT) + SHAPE_COUNT) % SHAPE_COUNT;
+        return new PixelShapesView(context, MODE_STEP_BADGE, fillColor, safeIdx);
+    }
+
+    private PixelShapesView(Context context, int mode, int badgeColor, int startShapeIndex) {
         super(context);
         this.mode = mode;
         this.density = context.getResources().getDisplayMetrics().density;
@@ -106,7 +112,7 @@ public class PixelShapesView extends View {
         } else {
             shapes.add(new MorphShape(
                     0.50f, 0.50f, 24f, badgeColor, 255,
-                    16f, 0f, 0f, 0f, 3.6f, 0f, SHAPE_SCALLOP_8
+                    16f, 0f, 0f, 0f, 3.6f, 0f, startShapeIndex
             ));
             entranceStarted = true;
         }

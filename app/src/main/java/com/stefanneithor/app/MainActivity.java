@@ -44,6 +44,8 @@ public class MainActivity extends Activity {
     static final int TAB_STOCK = 1;
     static final int TAB_SETTINGS = 2;
     static final int TAB_DEBUG = 3;
+    /** Scheda nascosta Unit Test, accessibile solo in Debug Mode con 3 tocchi sul titolo. */
+    static final int TAB_UNIT_TESTS = 4;
 
     // Request code per Storage Access Framework (SAF) e cattura fotocamera
     static final int REQ_PICK_PDF = 1001;
@@ -78,10 +80,14 @@ public class MainActivity extends Activity {
     private AiTabController aiController;
     private SettingsTabController settingsController;
     private DebugTabController debugController;
+    private UnitTestTabController unitTestController;
     private SnapshotDialogHelper snapshotHelper;
     private UpdateController updateController;
 
     private int activeTab = TAB_STOCK;
+    // Contatore per il triplo tap sul titolo "Diamond Stock IA" (apre Unit Test in Debug Mode)
+    private int titleTapCount = 0;
+    private long lastTitleTapMs = 0L;
 
     private LinearLayout rootLayout;
     private FrameLayout contentContainer;
@@ -108,7 +114,7 @@ public class MainActivity extends Activity {
             AppLogger.init(this, prefs.isLoggingEnabled());
             AppLogger.logSessionStart(this);
 
-            if (!prefs.isDebugMode() && activeTab == TAB_DEBUG) {
+            if (!prefs.isDebugMode() && (activeTab == TAB_DEBUG || activeTab == TAB_UNIT_TESTS)) {
                 activeTab = TAB_STOCK;
             }
 
@@ -124,9 +130,13 @@ public class MainActivity extends Activity {
             updateController = new UpdateController(this);
             settingsController = new SettingsTabController(this);
             debugController = new DebugTabController(this);
+            unitTestController = new UnitTestTabController(this);
 
             if (!prefs.isOnboardingCompleted()) {
                 onboardingController.showOnboardingAnimation();
+            } else if (prefs.needsProfileOrPrivacyMigration()) {
+                // Migrazione trasparente da versioni precedenti: richiede solo i nuovi campi mancanti
+                onboardingController.showMigrationSetupScreen();
             } else {
                 enterMainApp();
             }
@@ -271,15 +281,16 @@ public class MainActivity extends Activity {
 
     /** Gestisce l'attivazione/disattivazione della Modalità Debug ricostruendo shell, banner e barra inferiore. */
     void onDebugModeChanged(boolean enabled) {
-        if (!enabled && activeTab == TAB_DEBUG) {
+        if (!enabled && (activeTab == TAB_DEBUG || activeTab == TAB_UNIT_TESTS)) {
             activeTab = TAB_SETTINGS;
         }
+        titleTapCount = 0;
         rebuildFullUi();
     }
 
     /** Passa a un altro tab pulendo l'eventuale selezione multipla in Stock e aggiornando nav bar e contenuto. */
     void switchToTab(int tabIndex) {
-        if (tabIndex == TAB_DEBUG && !prefs.isDebugMode()) {
+        if ((tabIndex == TAB_DEBUG || tabIndex == TAB_UNIT_TESTS) && !prefs.isDebugMode()) {
             tabIndex = TAB_SETTINGS;
         }
         activeTab = tabIndex;
@@ -317,6 +328,23 @@ public class MainActivity extends Activity {
         appTitle.setTextSize(20);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
         appTitle.setTextColor(palette.textPrimary);
+        if (debugOn) {
+            // In Modalità Debug, 3 tocchi ravvicinati sul titolo aprono la pagina nascosta Unit Test
+            appTitle.setOnClickListener(v -> {
+                long now = System.currentTimeMillis();
+                if (now - lastTitleTapMs <= 1200L) {
+                    titleTapCount++;
+                } else {
+                    titleTapCount = 1;
+                }
+                lastTitleTapMs = now;
+                if (titleTapCount >= 3) {
+                    titleTapCount = 0;
+                    AppLogger.i("DEBUG", "Apertura pagina Unit Test (triplo tap sul titolo)");
+                    switchToTab(TAB_UNIT_TESTS);
+                }
+            });
+        }
         header.addView(appTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -380,6 +408,8 @@ public class MainActivity extends Activity {
             contentContainer.addView(stockController.buildView());
         } else if (activeTab == TAB_DEBUG && prefs.isDebugMode()) {
             contentContainer.addView(debugController.buildView());
+        } else if (activeTab == TAB_UNIT_TESTS && prefs.isDebugMode()) {
+            contentContainer.addView(unitTestController.buildView());
         } else {
             contentContainer.addView(settingsController.buildView());
         }

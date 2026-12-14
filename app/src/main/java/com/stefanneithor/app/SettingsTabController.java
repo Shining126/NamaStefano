@@ -7,13 +7,22 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -21,6 +30,7 @@ import android.widget.TextView;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -28,188 +38,508 @@ import java.util.Locale;
 /**
  * Controller della scheda **Impostazioni**.
  * <p>
- * Organizza in 8 card verticali tutte le opzioni dell'applicazione:
- * tema/colore, brand attivo e personalizzati, Gemini API Key, export/import configurazione {@code .conf},
- * export/import inventario CSV/Excel, recupero da Snapshot, aggiornamenti OTA e sezione avanzata
- * espandibile (Modalità Debug e gestione file di log).
- * Gestisce inoltre i picker SAF e l'esecuzione asincrona su background thread delle operazioni I/O.
+ * Organizza le opzioni in modo ordinato con barra di ricerca live, filtraggio granulare
+ * fino alle singole sotto-sezioni ed evidenziazione delle parole chiave trovate:
+ * <ol>
+ *   <li><b>Profilo &amp; Identità</b>: foto profilo circolare (colore casuale + iniziali primo nome/cognome),
+ *       Nome, Cognome e Brand attivo;</li>
+ *   <li><b>Impostazioni di Stile</b> (espandibile): temi e 30 colori personalizzati;</li>
+ *   <li><b>Aggiornamento app</b>: controllo OTA tramite {@code version.json};</li>
+ *   <li><b>Impostazioni avanzate</b> (espandibile): Gemini API Key, <b>DiamdSync</b>, configurazione {@code .conf},
+ *       dati grezzi CSV/Excel, Snapshot, Debug, File di log e Cheats;</li>
+ *   <li><b>Info &amp; Licenza</b>: versione, autore ({@code Shining.126 - Luis Stefano Pislaru}) e licenza Apache 2.0.</li>
+ * </ol>
  */
 public class SettingsTabController {
 
+    /** Elemento ricercabile (card principale o singolo riquadro interno) con parole chiave extra. */
+    private static class SearchBlock {
+        final View view;
+        final String extraKeywords;
+        final List<SearchBlock> children = new ArrayList<>();
+        Runnable onExpand;
+        Runnable onRestoreState;
+
+        SearchBlock(View view, String extraKeywords) {
+            this.view = view;
+            this.extraKeywords = extraKeywords != null ? extraKeywords.toLowerCase(Locale.ROOT) : "";
+        }
+    }
+
     private final MainActivity host;
-    private boolean advancedExpanded = false; // Sempre chiusa di default
-    private boolean cheatsExpanded = false;   // Sotto-sezione Cheats chiusa di default
+    private boolean styleExpanded = false;     // Impostazioni di Stile chiusa di default
+    private boolean advancedExpanded = false;  // Impostazioni avanzate chiusa di default
+    private boolean cheatsExpanded = false;    // Sotto-sezione Cheats chiusa di default
+    private String searchQuery = "";
 
     public SettingsTabController(MainActivity host) {
         this.host = host;
     }
 
-    /** Costruisce l'intera schermata scrollabile delle Impostazioni con tutte le card configurabili. */
+    /** Costruisce l'intera schermata scrollabile delle Impostazioni con ricerca live ed evidenziazione. */
     public View buildView() {
         ThemePalette palette = host.getPalette();
-        PrefsManager prefs = host.getPrefs();
-        StockDbHelper db = host.getDb();
         UiKit ui = host.ui();
-        UpdateController updater = host.getUpdateController();
-        SnapshotDialogHelper snapshots = host.getSnapshotHelper();
 
         ScrollView scroll = new ScrollView(host);
         scroll.setFillViewport(true);
 
         LinearLayout col = new LinearLayout(host);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(32));
+        col.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(32));
 
-        // 1) Tema
-        LinearLayout themeCard = ui.createCard();
-        ui.populateThemeSelectorCard(themeCard, host::rebuildFullUi);
-        col.addView(themeCard);
+        // 0) Barra di ricerca live con icona vettoriale monocromatica (ic_search.xml)
+        LinearLayout searchRow = new LinearLayout(host);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setBackground(ThemePalette.roundedRect(
+                palette.surface, palette.border, ui.dp(1), ui.dp(14)));
+        searchRow.setPadding(ui.dp(12), ui.dp(4), ui.dp(8), ui.dp(4));
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srLp.bottomMargin = ui.dp(14);
 
-        // 2) Brand
-        LinearLayout brandCard = ui.createCard();
-        ui.populateBrandSelectorCard(brandCard, host::renderActiveTab);
-        col.addView(brandCard);
+        ImageView searchIcon = new ImageView(host);
+        searchIcon.setImageResource(R.drawable.ic_search);
+        searchIcon.setColorFilter(palette.textSecondary);
+        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20));
+        siLp.rightMargin = ui.dp(10);
+        searchRow.addView(searchIcon, siLp);
 
-        // 3) API Key Gemini
-        LinearLayout apiCard = ui.createCard();
-        apiCard.addView(ui.sectionTitle("Gemini API Key"));
-        apiCard.addView(ui.sectionSubtitle("Salvata solo localmente sul telefono"));
+        final EditText searchInput = new EditText(host);
+        searchInput.setHint("Cerca nelle impostazioni...");
+        searchInput.setHintTextColor(palette.textSecondary);
+        searchInput.setTextColor(palette.textPrimary);
+        searchInput.setTextSize(14);
+        searchInput.setSingleLine(true);
+        searchInput.setBackground(null);
+        searchInput.setPadding(0, ui.dp(8), ui.dp(8), ui.dp(8));
+        searchInput.setText(searchQuery);
+        searchInput.setSelection(searchQuery.length());
+        searchRow.addView(searchInput, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView apiLink = new TextView(host);
-        apiLink.setText("Crea o gestisci la tua API Key su Google AI Studio ↗");
-        apiLink.setTextSize(13);
-        apiLink.setTypeface(Typeface.DEFAULT_BOLD);
-        apiLink.setTextColor(palette.accent);
-        apiLink.setPaintFlags(apiLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-        apiLink.setPadding(0, ui.dp(6), 0, ui.dp(4));
-        apiLink.setOnClickListener(v -> {
-            try {
-                host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MainActivity.AI_STUDIO_KEYS_URL)));
-            } catch (Exception e) {
-                ui.toast("Nessun browser trovato per aprire il link.");
+        final TextView clearSearchBtn = new TextView(host);
+        clearSearchBtn.setText("✕");
+        clearSearchBtn.setTextSize(14);
+        clearSearchBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        clearSearchBtn.setTextColor(palette.textSecondary);
+        clearSearchBtn.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6));
+        clearSearchBtn.setVisibility(searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
+        clearSearchBtn.setOnClickListener(v -> searchInput.setText(""));
+        searchRow.addView(clearSearchBtn);
+
+        col.addView(searchRow, srLp);
+
+        final List<SearchBlock> topBlocks = new ArrayList<>();
+
+        // 1) Profilo & Identità (Avatar + Nome/Cognome + Brand)
+        LinearLayout profileCard = buildProfileIdentityCard();
+        topBlocks.add(new SearchBlock(
+                profileCard,
+                "utente avatar foto iniziale nome cognome brand"));
+        col.addView(profileCard);
+
+        // 2) Impostazioni di Stile (Tema + 30 colori)
+        SearchBlock styleBlock = buildStyleDropdownBlock();
+        topBlocks.add(styleBlock);
+        col.addView(styleBlock.view);
+
+        // 3) Aggiornamento app (OTA)
+        LinearLayout updateCard = buildUpdateCard();
+        topBlocks.add(new SearchBlock(
+                updateCard,
+                "ota update version.json github aggiornamento"));
+        col.addView(updateCard);
+
+        // 4) Impostazioni avanzate (API Key, DiamdSync, .conf, CSV/Excel, Snapshot, Debug, Log, Cheats)
+        SearchBlock advBlock = buildAdvancedDropdownBlock();
+        topBlocks.add(advBlock);
+        col.addView(advBlock.view);
+
+        // 5) Info app & Licenza Apache 2.0
+        LinearLayout infoCard = buildInfoCard();
+        topBlocks.add(new SearchBlock(
+                infoCard,
+                "info autore creatore shining.126 luis stefano pislaru licenza apache 2.0 privacy"));
+        col.addView(infoCard);
+
+        // Messaggio vuoto se nessun blocco corrisponde alla ricerca
+        final TextView emptySearchTv = new TextView(host);
+        emptySearchTv.setText("Nessuna impostazione trovata per questa ricerca.");
+        emptySearchTv.setTextColor(palette.textSecondary);
+        emptySearchTv.setTextSize(14);
+        emptySearchTv.setGravity(Gravity.CENTER);
+        emptySearchTv.setPadding(ui.dp(16), ui.dp(28), ui.dp(16), ui.dp(16));
+        emptySearchTv.setVisibility(View.GONE);
+        col.addView(emptySearchTv);
+
+        final Runnable applySearchFilter = () -> {
+            String rawQ = searchQuery.trim().toLowerCase(Locale.ROOT);
+            clearSearchBtn.setVisibility(rawQ.isEmpty() ? View.GONE : View.VISIBLE);
+
+            if (rawQ.isEmpty()) {
+                for (SearchBlock block : topBlocks) {
+                    restoreBlockVisibilityAndClearHighlights(block);
+                }
+                emptySearchTv.setVisibility(View.GONE);
+                return;
+            }
+
+            String[] tokens = rawQ.split("\\s+");
+            int visibleCount = 0;
+            for (SearchBlock block : topBlocks) {
+                boolean matched = filterAndHighlightBlock(block, tokens, palette.accent, palette.accentText);
+                if (matched) visibleCount++;
+            }
+            emptySearchTv.setVisibility(visibleCount == 0 ? View.VISIBLE : View.GONE);
+        };
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                searchQuery = s.toString();
+                applySearchFilter.run();
             }
         });
-        apiCard.addView(apiLink);
 
-        final EditText apiInput = ui.createStyledEditText("Incolla la tua API Key Gemini...");
-        apiInput.setText(prefs.getApiKey());
-        apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        LinearLayout.LayoutParams inpLp = new LinearLayout.LayoutParams(
+        applySearchFilter.run();
+
+        scroll.addView(col);
+        return scroll;
+    }
+
+    // ==================== MOTORE RICERCA & EVIDENZIAZIONE LIVE ====================
+
+    /** Ripristina visibilità, stato chiuso/aperto utente e rimuove tutte le evidenziazioni dai testi. */
+    private void restoreBlockVisibilityAndClearHighlights(SearchBlock block) {
+        block.view.setVisibility(View.VISIBLE);
+        if (block.onRestoreState != null) {
+            block.onRestoreState.run();
+        }
+        for (SearchBlock child : block.children) {
+            restoreBlockVisibilityAndClearHighlights(child);
+        }
+        highlightTree(block.view, null, 0, 0);
+    }
+
+    /**
+     * Filtra un blocco (e gli eventuali sotto-riquadri figli) verificando che tutti i token cercati
+     * siano presenti nei testi visibili o nelle parole chiave extra, espandendo automaticamente i menu
+     * che contengono risultati ed evidenziando ogni occorrenza trovata.
+     */
+    private boolean filterAndHighlightBlock(SearchBlock block, String[] tokens, int hlBg, int hlFg) {
+        if (!block.children.isEmpty()) {
+            boolean anyChildMatch = false;
+            for (SearchBlock child : block.children) {
+                if (filterAndHighlightBlock(child, tokens, hlBg, hlFg)) {
+                    anyChildMatch = true;
+                }
+            }
+
+            if (anyChildMatch) {
+                block.view.setVisibility(View.VISIBLE);
+                if (block.onExpand != null) block.onExpand.run();
+                highlightTree(block.view, tokens, hlBg, hlFg);
+                return true;
+            }
+
+            // Se l'utente ha cercato il titolo del contenitore stesso (es. "avanzate"), mostra tutti i figli
+            boolean selfMatches = matchesAllTokens(collectVisibleText(block.view) + " " + block.extraKeywords, tokens);
+            if (selfMatches) {
+                block.view.setVisibility(View.VISIBLE);
+                if (block.onExpand != null) block.onExpand.run();
+                for (SearchBlock child : block.children) {
+                    child.view.setVisibility(View.VISIBLE);
+                }
+                highlightTree(block.view, tokens, hlBg, hlFg);
+                return true;
+            }
+
+            block.view.setVisibility(View.GONE);
+            highlightTree(block.view, null, 0, 0);
+            return false;
+        }
+
+        boolean matches = matchesAllTokens(collectVisibleText(block.view) + " " + block.extraKeywords, tokens);
+        block.view.setVisibility(matches ? View.VISIBLE : View.GONE);
+        if (matches) {
+            if (block.onExpand != null) block.onExpand.run();
+            highlightTree(block.view, tokens, hlBg, hlFg);
+        } else {
+            highlightTree(block.view, null, 0, 0);
+        }
+        return matches;
+    }
+
+    /** Verifica che ogni parola della query sia contenuta nel corpus del blocco. */
+    private boolean matchesAllTokens(String haystack, String[] tokens) {
+        String lower = haystack.toLowerCase(Locale.ROOT);
+        for (String tok : tokens) {
+            if (!tok.isEmpty() && !lower.contains(tok)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Raccoglie tutto il testo visibile dai TextView (esclusi EditText) di una gerarchia View. */
+    private String collectVisibleText(View root) {
+        StringBuilder sb = new StringBuilder();
+        collectVisibleTextRec(root, sb);
+        return sb.toString();
+    }
+
+    private void collectVisibleTextRec(View v, StringBuilder sb) {
+        if (v instanceof EditText) return;
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null && cs.length() > 0) {
+                sb.append(' ').append(cs);
+            }
+        } else if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                collectVisibleTextRec(vg.getChildAt(i), sb);
+            }
+        }
+    }
+
+    /**
+     * Evidenzia tutte le occorrenze dei token cercati nei {@link TextView} (non EditText)
+     * applicando uno sfondo ad alto contrasto; con {@code tokens == null} rimuove gli span.
+     */
+    private void highlightTree(View v, String[] tokens, int hlBg, int hlFg) {
+        if (v instanceof EditText) return;
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            CharSequence current = tv.getText();
+            if (current == null || current.length() == 0) return;
+            String plain = current.toString();
+
+            if (tokens == null || tokens.length == 0) {
+                if (current instanceof Spannable) {
+                    tv.setText(plain);
+                }
+                return;
+            }
+
+            String lower = plain.toLowerCase(Locale.ROOT);
+            SpannableString span = null;
+            for (String tok : tokens) {
+                if (tok.isEmpty()) continue;
+                int start = lower.indexOf(tok);
+                while (start >= 0) {
+                    if (span == null) span = new SpannableString(plain);
+                    int end = start + tok.length();
+                    span.setSpan(new BackgroundColorSpan(hlBg), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    span.setSpan(new ForegroundColorSpan(hlFg), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    span.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    start = lower.indexOf(tok, end);
+                }
+            }
+            if (span != null) {
+                tv.setText(span);
+            } else if (current instanceof Spannable) {
+                tv.setText(plain);
+            }
+        } else if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                highlightTree(vg.getChildAt(i), tokens, hlBg, hlFg);
+            }
+        }
+    }
+
+    // ==================== 1) PROFILO & IDENTITÀ (UTENTE + BRAND) ====================
+
+    /**
+     * Costruisce la sezione dedicata all'utente: avatar circolare con colore casuale persistente
+     * e iniziali (solo primo nome + cognome), campi Nome e Cognome, e selettore Brand attivo.
+     */
+    private LinearLayout buildProfileIdentityCard() {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+
+        LinearLayout card = ui.createCard();
+        card.addView(ui.sectionTitle("Profilo & Identità"));
+
+        LinearLayout profileHeader = new LinearLayout(host);
+        profileHeader.setOrientation(LinearLayout.HORIZONTAL);
+        profileHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams phLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        inpLp.topMargin = ui.dp(8);
-        apiCard.addView(apiInput, inpLp);
+        phLp.topMargin = ui.dp(12);
 
-        LinearLayout apiBtnRow = new LinearLayout(host);
-        apiBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams btnRowLp = new LinearLayout.LayoutParams(
+        int avatarBg = ThemePalette.safeParseColor(prefs.getUserAvatarColor(), "#2563EB");
+        int avatarFg = ThemePalette.contrastTextFor(avatarBg);
+
+        final TextView avatarTv = new TextView(host);
+        avatarTv.setText(prefs.getUserInitials());
+        avatarTv.setTextSize(20);
+        avatarTv.setTypeface(Typeface.DEFAULT_BOLD);
+        avatarTv.setTextColor(avatarFg);
+        avatarTv.setGravity(Gravity.CENTER);
+        avatarTv.setBackground(ThemePalette.roundedRect(avatarBg, 0, 0, ui.dp(28)));
+        profileHeader.addView(avatarTv, new LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)));
+
+        LinearLayout nameCol = new LinearLayout(host);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.setPadding(ui.dp(14), 0, 0, 0);
+
+        final TextView fullNameTv = new TextView(host);
+        fullNameTv.setText(prefs.getUserFullName());
+        fullNameTv.setTextSize(17);
+        fullNameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        fullNameTv.setTextColor(palette.textPrimary);
+        nameCol.addView(fullNameTv);
+
+        TextView brandSubTv = new TextView(host);
+        brandSubTv.setText("Brand attivo: " + prefs.getBrand());
+        brandSubTv.setTextSize(13);
+        brandSubTv.setTextColor(palette.textSecondary);
+        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bsLp.topMargin = ui.dp(2);
+        nameCol.addView(brandSubTv, bsLp);
+
+        profileHeader.addView(nameCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(profileHeader, phLp);
+
+        LinearLayout fieldsRow = new LinearLayout(host);
+        fieldsRow.setOrientation(LinearLayout.HORIZONTAL);
+        fieldsRow.setBaselineAligned(false);
+        LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnRowLp.topMargin = ui.dp(10);
+        frLp.topMargin = ui.dp(12);
 
-        final boolean[] visible = {false};
-        Button toggleVisBtn = ui.createSecondaryButton("Mostra");
-        toggleVisBtn.setOnClickListener(v -> {
-            visible[0] = !visible[0];
-            apiInput.setInputType(visible[0]
-                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-                    : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
-            apiInput.setSelection(apiInput.getText().length());
-            toggleVisBtn.setText(visible[0] ? "Nascondi" : "Mostra");
-        });
-
-        Button saveKeyBtn = ui.createPrimaryButton("Salva API Key");
-        saveKeyBtn.setOnClickListener(v -> {
-            prefs.setApiKey(apiInput.getText().toString());
-            AppLogger.ok("SETTINGS", "Gemini API Key aggiornata");
-            ui.toast("API Key salvata localmente");
-        });
-
-        LinearLayout.LayoutParams leftBtnLp = new LinearLayout.LayoutParams(
+        final EditText firstNameEt = ui.createStyledEditText("Nome (es. Mario)");
+        firstNameEt.setText(prefs.getUserFirstName());
+        LinearLayout.LayoutParams fnLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        leftBtnLp.rightMargin = ui.dp(6);
-        LinearLayout.LayoutParams rightBtnLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f);
-        rightBtnLp.leftMargin = ui.dp(6);
-        apiBtnRow.addView(toggleVisBtn, leftBtnLp);
-        apiBtnRow.addView(saveKeyBtn, rightBtnLp);
-        apiCard.addView(apiBtnRow, btnRowLp);
-        col.addView(apiCard);
+        fnLp.rightMargin = ui.dp(6);
+        fieldsRow.addView(firstNameEt, fnLp);
 
-        // 4) Configurazione .conf
-        LinearLayout confCard = ui.createCard();
-        confCard.addView(ui.sectionTitle("Configurazione"));
-        confCard.addView(ui.sectionSubtitle(
-                "Esporta o importa tutte le impostazioni per trasferirle o ripristinarle su questo o un altro dispositivo."));
+        final EditText lastNameEt = ui.createStyledEditText("Cognome (es. Rossi)");
+        lastNameEt.setText(prefs.getUserLastName());
+        LinearLayout.LayoutParams lnLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lnLp.leftMargin = ui.dp(6);
+        fieldsRow.addView(lastNameEt, lnLp);
 
-        LinearLayout confBtnRow = new LinearLayout(host);
-        confBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams confRowLp = new LinearLayout.LayoutParams(
+        card.addView(fieldsRow, frLp);
+
+        Button saveProfileBtn = ui.createPrimaryButton("Salva profilo");
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        confRowLp.topMargin = ui.dp(12);
+        spLp.topMargin = ui.dp(10);
+        saveProfileBtn.setOnClickListener(v -> {
+            String f = firstNameEt.getText().toString().trim();
+            String l = lastNameEt.getText().toString().trim();
+            if (f.isEmpty() || l.isEmpty()) {
+                ui.toast("Inserisci sia il nome che il cognome");
+                return;
+            }
+            prefs.setUserFirstName(f);
+            prefs.setUserLastName(l);
+            avatarTv.setText(prefs.getUserInitials());
+            fullNameTv.setText(prefs.getUserFullName());
+            AppLogger.ok("PROFILE", "Profilo utente aggiornato (" + prefs.getUserInitials() + ")");
+            ui.toast("Profilo salvato");
+        });
+        card.addView(saveProfileBtn, spLp);
 
-        Button importConfBtn = ui.createSecondaryButton("Importa .conf");
-        importConfBtn.setOnClickListener(v -> launchImportConfPicker());
+        View sep = ui.dividerView();
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1));
+        sepLp.topMargin = ui.dp(16);
+        sepLp.bottomMargin = ui.dp(12);
+        card.addView(sep, sepLp);
 
-        Button exportConfBtn = ui.createPrimaryButton("Esporta .conf");
-        exportConfBtn.setOnClickListener(v -> launchExportConfPicker());
+        ui.populateBrandSelectorCard(card, host::renderActiveTab);
+        return card;
+    }
 
-        ui.addTwoButtons(confBtnRow, importConfBtn, exportConfBtn);
-        confCard.addView(confBtnRow, confRowLp);
-        col.addView(confCard);
+    // ==================== 2) IMPOSTAZIONI DI STILE ====================
 
-        // 5) Database locale CSV / Excel
-        LinearLayout dbCard = ui.createCard();
-        dbCard.addView(ui.sectionTitle("Database locale (CSV / Excel)"));
-        int totalRows = db.getAllItems().size();
-        dbCard.addView(ui.sectionSubtitle(
-                "Articoli salvati sul telefono: " + totalRows
-                        + "\nEsporta o importa il database in formato .xlsx o .csv."));
+    /** Costruisce la card espandibile "Impostazioni di Stile" contenente temi e 30 colori accento. */
+    private SearchBlock buildStyleDropdownBlock() {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
 
-        LinearLayout dbBtnRow = new LinearLayout(host);
-        dbBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams dbRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dbRowLp.topMargin = ui.dp(12);
+        LinearLayout styleCard = ui.createCard();
 
-        Button importBtn = ui.createSecondaryButton("Importa");
-        importBtn.setOnClickListener(v -> launchImportPicker());
+        LinearLayout headerRow = new LinearLayout(host);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setClickable(true);
+        headerRow.setFocusable(true);
 
-        Button exportBtn = ui.createPrimaryButton("Esporta");
-        exportBtn.setOnClickListener(v -> showExportFormatDialog());
+        LinearLayout titleCol = new LinearLayout(host);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.addView(ui.sectionTitle("Impostazioni di Stile"));
+        titleCol.addView(ui.sectionSubtitle("Tema attivo: " + prefs.getTheme() + "  •  Temi e 30 colori"));
 
-        ui.addTwoButtons(dbBtnRow, importBtn, exportBtn);
-        dbCard.addView(dbBtnRow, dbRowLp);
-        col.addView(dbCard);
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // 6) Snapshot
-        LinearLayout snapCard = ui.createCard();
-        snapCard.addView(ui.sectionTitle("Recupero (Snapshot)"));
-        int snapCount = db.getSnapshotCount();
-        long snapBytes = db.getSnapshotsTotalBytes();
-        String snapSizeStr = String.format(Locale.ITALY, "%.1f KB", snapBytes / 1024.0);
-        snapCard.addView(ui.sectionSubtitle(
-                "Snapshot salvati: " + snapCount + "  •  Spazio: " + snapSizeStr
-                        + "\nOgni salvataggio da PDF o foto registra data, ora e giacenze per consultare i giorni passati o ripristinare in caso di errore."));
+        final TextView arrowTv = new TextView(host);
+        arrowTv.setText(styleExpanded ? "▾" : "▸");
+        arrowTv.setTextSize(20);
+        arrowTv.setTypeface(Typeface.DEFAULT_BOLD);
+        arrowTv.setTextColor(palette.textSecondary);
+        arrowTv.setPadding(ui.dp(10), ui.dp(4), ui.dp(4), ui.dp(4));
+        headerRow.addView(arrowTv);
 
-        LinearLayout snapBtnRow = new LinearLayout(host);
-        snapBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams snapRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        snapRowLp.topMargin = ui.dp(12);
+        styleCard.addView(headerRow);
 
-        Button viewSnapBtn = ui.createPrimaryButton("Ripristina");
-        viewSnapBtn.setOnClickListener(v -> snapshots.showSnapshotListDialog());
+        final LinearLayout body = new LinearLayout(host);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(styleExpanded ? View.VISIBLE : View.GONE);
 
-        Button clearSnapBtn = ui.createSecondaryButton("Svuota snapshot");
-        clearSnapBtn.setTextColor(snapCount > 0 ? palette.danger : palette.textSecondary);
-        clearSnapBtn.setEnabled(snapCount > 0);
-        clearSnapBtn.setAlpha(snapCount > 0 ? 1f : 0.5f);
-        clearSnapBtn.setOnClickListener(v -> snapshots.confirmClearAllSnapshots(snapCount));
+        View sep = ui.dividerView();
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1));
+        sepLp.topMargin = ui.dp(12);
+        sepLp.bottomMargin = ui.dp(10);
+        body.addView(sep, sepLp);
 
-        ui.addTwoButtons(snapBtnRow, viewSnapBtn, clearSnapBtn);
-        snapCard.addView(snapBtnRow, snapRowLp);
-        col.addView(snapCard);
+        ui.populateThemeSelectorCard(body, host::rebuildFullUi);
+        styleCard.addView(body);
 
-        // 7) Aggiornamenti OTA
+        headerRow.setOnClickListener(v -> {
+            styleExpanded = !styleExpanded;
+            body.setVisibility(styleExpanded ? View.VISIBLE : View.GONE);
+            arrowTv.setText(styleExpanded ? "▾" : "▸");
+        });
+
+        SearchBlock block = new SearchBlock(
+                styleCard,
+                "stile tema dark light auto purple orange celestial colore personalizzato aspetto");
+        block.onExpand = () -> {
+            body.setVisibility(View.VISIBLE);
+            arrowTv.setText("▾");
+        };
+        block.onRestoreState = () -> {
+            body.setVisibility(styleExpanded ? View.VISIBLE : View.GONE);
+            arrowTv.setText(styleExpanded ? "▾" : "▸");
+        };
+        return block;
+    }
+
+    // ==================== 3) AGGIORNAMENTO APP (OTA) ====================
+
+    private LinearLayout buildUpdateCard() {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+        UpdateController updater = host.getUpdateController();
+
         LinearLayout updateCard = ui.createCard();
         updateCard.addView(ui.sectionTitle("Aggiornamento app"));
         String verStr = "Versione installata: v" + AppUpdater.getInstalledVersionName(host)
@@ -281,23 +611,22 @@ public class SettingsTabController {
             usLp.topMargin = ui.dp(8);
             updateCard.addView(updStatusTv, usLp);
         }
-        col.addView(updateCard);
-
-        // 8) Impostazioni avanzate (Menu a tendina chiuso di default)
-        col.addView(buildAdvancedDropdownCard());
-
-        scroll.addView(col);
-        return scroll;
+        return updateCard;
     }
 
+    // ==================== 4) IMPOSTAZIONI AVANZATE (RIQUADRI RICERCABILI) ====================
+
     /**
-     * Costruisce la card espandibile "Impostazioni avanzate" (chiusa di default) contenente
-     * il toggle Modalità Debug, il toggle registrazione log su disco e i pulsanti Vedi/Esporta/Svuota log.
+     * Costruisce la card espandibile "Impostazioni avanzate" (chiusa di default) che raccoglie
+     * in 8 riquadri ricercabili singolarmente: Gemini API Key, DiamdSync, Configurazione (.conf),
+     * Dati grezzi (CSV/Excel), Snapshot, Debug, File di log e Cheats.
      */
-    private LinearLayout buildAdvancedDropdownCard() {
+    private SearchBlock buildAdvancedDropdownBlock() {
         ThemePalette palette = host.getPalette();
         PrefsManager prefs = host.getPrefs();
+        StockDbHelper db = host.getDb();
         UiKit ui = host.ui();
+        SnapshotDialogHelper snapshots = host.getSnapshotHelper();
 
         LinearLayout advCard = ui.createCard();
 
@@ -310,13 +639,12 @@ public class SettingsTabController {
         LinearLayout titleCol = new LinearLayout(host);
         titleCol.setOrientation(LinearLayout.VERTICAL);
 
-        TextView titleTv = ui.sectionTitle("Impostazioni avanzate");
-        titleCol.addView(titleTv);
+        titleCol.addView(ui.sectionTitle("Impostazioni avanzate"));
 
         TextView subTv = ui.sectionSubtitle(
                 prefs.isDebugMode()
-                        ? "Debug Mode ATTIVA  •  Log e strumenti diagnostici"
-                        : "Debug Mode, dati grezzi e gestione file di log");
+                        ? "Debug Mode ATTIVA  •  API Key, DiamdSync, .conf, CSV/Excel, Snapshot, Log e Cheats"
+                        : "API Key Gemini, DiamdSync, .conf, CSV/Excel, Snapshot, Debug, Log e Cheats");
         if (prefs.isDebugMode()) {
             subTv.setTextColor(palette.danger);
         }
@@ -335,7 +663,6 @@ public class SettingsTabController {
 
         advCard.addView(headerRow);
 
-        // Contenuto a tendina (visibile solo quando espanso)
         final LinearLayout body = new LinearLayout(host);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
@@ -347,22 +674,153 @@ public class SettingsTabController {
         sepLp.bottomMargin = ui.dp(10);
         body.addView(sep, sepLp);
 
-        // Riquadro 1: Modalità Debug
-        LinearLayout debugBox = new LinearLayout(host);
-        debugBox.setOrientation(LinearLayout.VERTICAL);
-        debugBox.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-        debugBox.setBackground(ThemePalette.roundedRect(
-                palette.surfaceAlt,
-                prefs.isDebugMode() ? palette.danger : palette.border,
-                ui.dp(1),
-                ui.dp(12)));
+        SearchBlock advBlock = new SearchBlock(advCard, "impostazioni avanzate");
 
-        TextView debugBoxTitle = new TextView(host);
-        debugBoxTitle.setText("Debug");
-        debugBoxTitle.setTextSize(14);
-        debugBoxTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        debugBoxTitle.setTextColor(prefs.isDebugMode() ? palette.danger : palette.textPrimary);
-        debugBox.addView(debugBoxTitle);
+        // --- Riquadro 1: Gemini API Key ---
+        LinearLayout apiBox = createSubBox(palette.border, 0);
+        apiBox.addView(subBoxTitle("Gemini API Key", palette.textPrimary));
+        apiBox.addView(ui.sectionSubtitle(
+                "Salvata solo localmente. Il servizio Google Gemini è gratuito fino ai limiti di quota Google; oltre tali limiti si applicano le tariffe Google."));
+
+        TextView apiLink = new TextView(host);
+        apiLink.setText("Crea o gestisci la tua API Key su Google AI Studio ↗");
+        apiLink.setTextSize(12.5f);
+        apiLink.setTypeface(Typeface.DEFAULT_BOLD);
+        apiLink.setTextColor(palette.accent);
+        apiLink.setPaintFlags(apiLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        apiLink.setPadding(0, ui.dp(6), 0, ui.dp(4));
+        apiLink.setOnClickListener(v -> {
+            try {
+                host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MainActivity.AI_STUDIO_KEYS_URL)));
+            } catch (Exception e) {
+                ui.toast("Nessun browser trovato per aprire il link.");
+            }
+        });
+        apiBox.addView(apiLink);
+
+        final EditText apiInput = ui.createStyledEditText("Incolla la tua API Key Gemini...");
+        apiInput.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
+        apiInput.setText(prefs.getApiKey());
+        apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout.LayoutParams inpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inpLp.topMargin = ui.dp(8);
+        apiBox.addView(apiInput, inpLp);
+
+        LinearLayout apiBtnRow = new LinearLayout(host);
+        apiBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams abrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        abrLp.topMargin = ui.dp(10);
+
+        final boolean[] apiVisible = {false};
+        Button toggleApiBtn = ui.createSecondaryButton("Mostra");
+        toggleApiBtn.setOnClickListener(v -> {
+            apiVisible[0] = !apiVisible[0];
+            apiInput.setInputType(apiVisible[0]
+                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                    : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            apiInput.setSelection(apiInput.getText().length());
+            toggleApiBtn.setText(apiVisible[0] ? "Nascondi" : "Mostra");
+        });
+
+        Button saveKeyBtn = ui.createPrimaryButton("Salva API Key");
+        saveKeyBtn.setOnClickListener(v -> {
+            prefs.setApiKey(apiInput.getText().toString());
+            AppLogger.ok("SETTINGS", "Gemini API Key aggiornata");
+            ui.toast("API Key salvata localmente");
+        });
+
+        ui.addTwoButtons(apiBtnRow, toggleApiBtn, saveKeyBtn);
+        apiBox.addView(apiBtnRow, abrLp);
+        body.addView(apiBox);
+        advBlock.children.add(new SearchBlock(apiBox, "api key gemini google ai studio chiave"));
+
+        // --- Riquadro 2: DiamdSync (spostato in Impostazioni avanzate) ---
+        LinearLayout syncBox = buildDiamdSyncSubBox();
+        body.addView(syncBox);
+        advBlock.children.add(new SearchBlock(
+                syncBox, "diamdsync diamond sync server indirizzo username password accesso autentica login"));
+
+        // --- Riquadro 3: Configurazione (.conf) ---
+        LinearLayout confBox = createSubBox(palette.border, 12);
+        confBox.addView(subBoxTitle("Importa / Esporta impostazioni (.conf)", palette.textPrimary));
+        confBox.addView(ui.sectionSubtitle(
+                "Trasferisci tutte le impostazioni (profilo, API Key, tema, brand e URL OTA) tramite file .conf."));
+
+        LinearLayout confBtnRow = new LinearLayout(host);
+        confBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cbrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbrLp.topMargin = ui.dp(10);
+
+        Button importConfBtn = ui.createSecondaryButton("Importa .conf");
+        importConfBtn.setOnClickListener(v -> launchImportConfPicker());
+        Button exportConfBtn = ui.createPrimaryButton("Esporta .conf");
+        exportConfBtn.setOnClickListener(v -> launchExportConfPicker());
+
+        ui.addTwoButtons(confBtnRow, importConfBtn, exportConfBtn);
+        confBox.addView(confBtnRow, cbrLp);
+        body.addView(confBox);
+        advBlock.children.add(new SearchBlock(confBox, "conf configurazione backup trasferisci impostazioni"));
+
+        // --- Riquadro 4: Dati grezzi / Database locale (CSV / Excel) ---
+        LinearLayout dbBox = createSubBox(palette.border, 12);
+        dbBox.addView(subBoxTitle("Dati grezzi (CSV / Excel)", palette.textPrimary));
+        int totalRows = db.getAllItems().size();
+        dbBox.addView(ui.sectionSubtitle(
+                "Articoli salvati sul telefono: " + totalRows
+                        + "\nEsporta o importa il database locale in formato .xlsx o .csv."));
+
+        LinearLayout dbBtnRow = new LinearLayout(host);
+        dbBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams dbrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dbrLp.topMargin = ui.dp(10);
+
+        Button importDbBtn = ui.createSecondaryButton("Importa");
+        importDbBtn.setOnClickListener(v -> launchImportPicker());
+        Button exportDbBtn = ui.createPrimaryButton("Esporta");
+        exportDbBtn.setOnClickListener(v -> showExportFormatDialog());
+
+        ui.addTwoButtons(dbBtnRow, importDbBtn, exportDbBtn);
+        dbBox.addView(dbBtnRow, dbrLp);
+        body.addView(dbBox);
+        advBlock.children.add(new SearchBlock(dbBox, "dati grezzi database csv excel xlsx importa esporta"));
+
+        // --- Riquadro 5: Recupero (Snapshot) ---
+        LinearLayout snapBox = createSubBox(palette.border, 12);
+        snapBox.addView(subBoxTitle("Recupero (Snapshot)", palette.textPrimary));
+        int snapCount = db.getSnapshotCount();
+        long snapBytes = db.getSnapshotsTotalBytes();
+        String snapSizeStr = String.format(Locale.ITALY, "%.1f KB", snapBytes / 1024.0);
+        snapBox.addView(ui.sectionSubtitle(
+                "Snapshot salvati: " + snapCount + "  •  Spazio: " + snapSizeStr
+                        + "\nConsulta le giacenze dei giorni passati o ripristina in caso di errore."));
+
+        LinearLayout snapBtnRow = new LinearLayout(host);
+        snapBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams sbrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbrLp.topMargin = ui.dp(10);
+
+        Button viewSnapBtn = ui.createPrimaryButton("Vedi / Ripristina");
+        viewSnapBtn.setOnClickListener(v -> snapshots.showSnapshotListDialog());
+
+        Button clearSnapBtn = ui.createSecondaryButton("Svuota snapshot");
+        clearSnapBtn.setTextColor(snapCount > 0 ? palette.danger : palette.textSecondary);
+        clearSnapBtn.setEnabled(snapCount > 0);
+        clearSnapBtn.setAlpha(snapCount > 0 ? 1f : 0.5f);
+        clearSnapBtn.setOnClickListener(v -> snapshots.confirmClearAllSnapshots(snapCount));
+
+        ui.addTwoButtons(snapBtnRow, viewSnapBtn, clearSnapBtn);
+        snapBox.addView(snapBtnRow, sbrLp);
+        body.addView(snapBox);
+        advBlock.children.add(new SearchBlock(snapBox, "snapshot recupero storico ripristina backup"));
+
+        // --- Riquadro 6: Modalità Debug ---
+        LinearLayout debugBox = createSubBox(prefs.isDebugMode() ? palette.danger : palette.border, 12);
+        debugBox.addView(subBoxTitle("Debug", prefs.isDebugMode() ? palette.danger : palette.textPrimary));
 
         CheckBox debugCb = new CheckBox(host);
         debugCb.setText("Modalità Debug (banner DEBUG + scheda Debug)");
@@ -382,27 +840,14 @@ public class SettingsTabController {
         debugCbLp.topMargin = ui.dp(6);
         debugBox.addView(debugCb, debugCbLp);
 
-        TextView debugHint = ui.sectionSubtitle(
-                "Mostra il nastro rosso DEBUG in alto a destra e sblocca la scheda dedicata con JSON grezzi, log live, azioni forzate e test.");
-        debugBox.addView(debugHint);
+        debugBox.addView(ui.sectionSubtitle(
+                "Mostra il nastro rosso DEBUG in alto a destra e sblocca scheda Debug, PDF AI e Unit Test (3 tocchi sul titolo)."));
         body.addView(debugBox);
+        advBlock.children.add(new SearchBlock(debugBox, "debug modalita banner unit test"));
 
-        // Riquadro 2: File di log sul telefono
-        LinearLayout logBox = new LinearLayout(host);
-        logBox.setOrientation(LinearLayout.VERTICAL);
-        logBox.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-        logBox.setBackground(ThemePalette.roundedRect(
-                palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(12)));
-        LinearLayout.LayoutParams logBoxLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        logBoxLp.topMargin = ui.dp(12);
-
-        TextView logBoxTitle = new TextView(host);
-        logBoxTitle.setText("File di log");
-        logBoxTitle.setTextSize(14);
-        logBoxTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        logBoxTitle.setTextColor(palette.textPrimary);
-        logBox.addView(logBoxTitle);
+        // --- Riquadro 7: File di log ---
+        LinearLayout logBox = createSubBox(palette.border, 12);
+        logBox.addView(subBoxTitle("File di log", palette.textPrimary));
 
         CheckBox logCb = new CheckBox(host);
         logCb.setText("Salva file di log sul telefono");
@@ -424,9 +869,8 @@ public class SettingsTabController {
         logBox.addView(logCb, logCbLp);
 
         String logSize = String.format(Locale.ITALY, "%.1f KB", AppLogger.getLogSizeBytes() / 1024.0);
-        TextView logInfoTv = ui.sectionSubtitle(
-                "Dimensione log: " + logSize + "\nPercorso: " + AppLogger.getLogFilePath());
-        logBox.addView(logInfoTv);
+        logBox.addView(ui.sectionSubtitle(
+                "Dimensione log: " + logSize + "\nPercorso: " + AppLogger.getLogFilePath()));
 
         LinearLayout logBtnRow = new LinearLayout(host);
         logBtnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -456,11 +900,13 @@ public class SettingsTabController {
         clLp.topMargin = ui.dp(8);
         clearLogBtn.setOnClickListener(v -> confirmClearLogs());
         logBox.addView(clearLogBtn, clLp);
+        body.addView(logBox);
+        advBlock.children.add(new SearchBlock(logBox, "log file registro errori esporta svuota"));
 
-        body.addView(logBox, logBoxLp);
-
-        // Riquadro 3: Sotto-sezione a scomparsa "Cheats" (chiusa di default)
-        body.addView(buildCheatsDropdownBox());
+        // --- Riquadro 8: Cheats (sotto-sezione a scomparsa) ---
+        SearchBlock cheatsBlock = buildCheatsDropdownBlock();
+        body.addView(cheatsBlock.view);
+        advBlock.children.add(cheatsBlock);
 
         advCard.addView(body);
 
@@ -470,27 +916,132 @@ public class SettingsTabController {
             arrowTv.setText(advancedExpanded ? "▾" : "▸");
         });
 
-        return advCard;
+        advBlock.onExpand = () -> {
+            body.setVisibility(View.VISIBLE);
+            arrowTv.setText("▾");
+        };
+        advBlock.onRestoreState = () -> {
+            body.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
+            arrowTv.setText(advancedExpanded ? "▾" : "▸");
+        };
+
+        return advBlock;
+    }
+
+    /**
+     * Costruisce il riquadro "DiamdSync" dentro Impostazioni avanzate per salvare localmente
+     * indirizzo server, username e password (connessione server predisposta per versioni future).
+     */
+    private LinearLayout buildDiamdSyncSubBox() {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+
+        LinearLayout box = createSubBox(palette.border, 12);
+        box.addView(subBoxTitle("DiamdSync", palette.textPrimary));
+        box.addView(ui.sectionSubtitle(
+                "Inserisci indirizzo server, username e password per preparare la sincronizzazione. Le credenziali vengono salvate localmente."));
+
+        final EditText serverEt = ui.addLabeledField(box, "Indirizzo server", "https://sync.esempio.it");
+        serverEt.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
+        serverEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        serverEt.setText(prefs.getDiamdSyncServer());
+
+        final EditText userEt = ui.addLabeledField(box, "Username", "Il tuo nome utente");
+        userEt.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
+        userEt.setText(prefs.getDiamdSyncUsername());
+
+        final EditText passEt = ui.addLabeledField(box, "Password", "••••••••");
+        passEt.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
+        passEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passEt.setText(prefs.getDiamdSyncPassword());
+
+        final TextView statusTv = new TextView(host);
+        statusTv.setTextSize(12);
+        statusTv.setTextColor(prefs.hasDiamdSyncSaved() ? palette.accent : palette.textSecondary);
+        statusTv.setText(prefs.hasDiamdSyncSaved()
+                ? "Accesso salvato localmente per " + prefs.getDiamdSyncUsername() + " (connessione server non ancora collegata)."
+                : "Nessun accesso salvato.");
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = ui.dp(10);
+        box.addView(statusTv, stLp);
+
+        LinearLayout btnRow = new LinearLayout(host);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = ui.dp(10);
+
+        final boolean[] passVisible = {false};
+        Button togglePassBtn = ui.createSecondaryButton("Mostra");
+        togglePassBtn.setOnClickListener(v -> {
+            passVisible[0] = !passVisible[0];
+            passEt.setInputType(passVisible[0]
+                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                    : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            passEt.setSelection(passEt.getText().length());
+            togglePassBtn.setText(passVisible[0] ? "Nascondi" : "Mostra");
+        });
+
+        Button authSaveBtn = ui.createPrimaryButton("Autentica e salva");
+        authSaveBtn.setOnClickListener(v -> {
+            String srv = serverEt.getText().toString().trim();
+            String usr = userEt.getText().toString().trim();
+            String pwd = passEt.getText().toString();
+
+            if (srv.isEmpty() || usr.isEmpty() || pwd.isEmpty()) {
+                ui.toast("Compila indirizzo server, username e password");
+                return;
+            }
+            prefs.setDiamdSyncServer(srv);
+            prefs.setDiamdSyncUsername(usr);
+            prefs.setDiamdSyncPassword(pwd);
+            statusTv.setTextColor(palette.accent);
+            statusTv.setText("Accesso salvato localmente per " + usr + " (connessione server non ancora collegata).");
+            AppLogger.ok("DIAMDSYNC", "Credenziali DiamdSync salvate localmente (server=" + srv + ", user=" + usr + ")");
+            ui.toast("Accesso DiamdSync salvato localmente");
+        });
+
+        ui.addTwoButtons(btnRow, togglePassBtn, authSaveBtn);
+        box.addView(btnRow, brLp);
+        return box;
+    }
+
+    /** Crea un riquadro interno arrotondato standard per le sotto-sezioni delle Impostazioni avanzate. */
+    private LinearLayout createSubBox(int borderColor, int topMarginDp) {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+        box.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, borderColor, ui.dp(1), ui.dp(12)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ui.dp(topMarginDp);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private TextView subBoxTitle(String text, int color) {
+        TextView tv = new TextView(host);
+        tv.setText(text);
+        tv.setTextSize(14);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(color);
+        return tv;
     }
 
     /**
      * Costruisce la sotto-sezione espandibile "Cheats" dentro le Impostazioni avanzate
      * per attivare opzioni extra (come lo sblocco del caricamento PDF nella sezione AI).
      */
-    private LinearLayout buildCheatsDropdownBox() {
+    private SearchBlock buildCheatsDropdownBlock() {
         ThemePalette palette = host.getPalette();
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
 
-        LinearLayout cheatsBox = new LinearLayout(host);
-        cheatsBox.setOrientation(LinearLayout.VERTICAL);
-        cheatsBox.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-        cheatsBox.setBackground(ThemePalette.roundedRect(
-                palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(12)));
-        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        boxLp.topMargin = ui.dp(14);
-        cheatsBox.setLayoutParams(boxLp);
+        LinearLayout cheatsBox = createSubBox(palette.border, 12);
 
         LinearLayout headerRow = new LinearLayout(host);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -500,13 +1051,7 @@ public class SettingsTabController {
 
         LinearLayout titleCol = new LinearLayout(host);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-
-        TextView titleTv = new TextView(host);
-        titleTv.setText("Cheats");
-        titleTv.setTextSize(14);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTv.setTextColor(palette.textPrimary);
-        titleCol.addView(titleTv);
+        titleCol.addView(subBoxTitle("Cheats", palette.textPrimary));
 
         final TextView subTv = new TextView(host);
         subTv.setText(prefs.isCheatPdfEnabled()
@@ -558,9 +1103,8 @@ public class SettingsTabController {
         });
         cheatsBody.addView(cheatPdfCb);
 
-        TextView cheatPdfHint = ui.sectionSubtitle(
-                "Mostra il pulsante PDF nella sezione AI (visibile automaticamente anche quando la Modalità Debug è attiva).");
-        cheatsBody.addView(cheatPdfHint);
+        cheatsBody.addView(ui.sectionSubtitle(
+                "Mostra il pulsante PDF nella sezione AI (visibile automaticamente anche quando la Modalità Debug è attiva)."));
 
         cheatsBox.addView(cheatsBody);
 
@@ -570,8 +1114,94 @@ public class SettingsTabController {
             arrowTv.setText(cheatsExpanded ? "▾" : "▸");
         });
 
-        return cheatsBox;
+        SearchBlock block = new SearchBlock(cheatsBox, "cheats pdf sblocco nascosto ai");
+        block.onExpand = () -> {
+            cheatsBody.setVisibility(View.VISIBLE);
+            arrowTv.setText("▾");
+        };
+        block.onRestoreState = () -> {
+            cheatsBody.setVisibility(cheatsExpanded ? View.VISIBLE : View.GONE);
+            arrowTv.setText(cheatsExpanded ? "▾" : "▸");
+        };
+        return block;
     }
+
+    // ==================== 5) INFO APP & LICENZA APACHE 2.0 ====================
+
+    /** Costruisce la card compatta con il pulsante Info su versione, autore e licenza Apache 2.0. */
+    private LinearLayout buildInfoCard() {
+        UiKit ui = host.ui();
+        LinearLayout card = ui.createCard();
+        card.addView(ui.sectionTitle("Informazioni"));
+        card.addView(ui.sectionSubtitle(
+                "NamaStefano v" + AppUpdater.getInstalledVersionName(host)
+                        + " (build " + AppUpdater.getInstalledVersionCode(host) + ")  •  Apache License 2.0"));
+
+        Button infoBtn = ui.createSecondaryButton("Info app & Licenza");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ui.dp(10);
+        infoBtn.setOnClickListener(v -> showAppInfoDialog());
+        card.addView(infoBtn, lp);
+        return card;
+    }
+
+    /** Mostra il dialog Info con versione, autore, nota privacy Gemini e licenza Apache 2.0. */
+    private void showAppInfoDialog() {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        LinearLayout box = ui.createDialogContainer("Info su NamaStefano");
+
+        String infoText = "App: NamaStefano (Diamond Stock IA)\n"
+                + "Versione: v" + AppUpdater.getInstalledVersionName(host)
+                + " (build " + AppUpdater.getInstalledVersionCode(host) + ")\n"
+                + "Creato da: Shining.126 - Luis Stefano Pislaru\n"
+                + "Licenza: Apache License 2.0\n\n"
+                + "Privacy & Gemini AI:\n"
+                + "L'app salva inventario, preferenze e credenziali esclusivamente sul dispositivo. "
+                + "Le analisi AI inviano foto/documenti a Google Gemini utilizzando la tua API Key personale: "
+                + "il servizio è gratuito entro i limiti Google, superati i quali si applica il tariffario stabilito da Google.";
+
+        TextView msg = new TextView(host);
+        msg.setText(infoText);
+        msg.setTextColor(palette.textSecondary);
+        msg.setTextSize(13);
+        msg.setLineSpacing(ui.dp(2), 1f);
+        box.addView(msg);
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        Button licenseBtn = ui.createSecondaryButton("Licenza Apache 2.0");
+        licenseBtn.setOnClickListener(v -> ui.showRawTextDialog(
+                "Apache License 2.0", APACHE_2_0_TEXT, "ApacheLicense2"));
+
+        Button closeBtn = ui.createPrimaryButton("Chiudi");
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+
+        ui.addTwoButtons(btnRow, licenseBtn, closeBtn);
+        box.addView(btnRow);
+    }
+
+    private static final String APACHE_2_0_TEXT =
+            "Apache License\n"
+                    + "Version 2.0, January 2004\n"
+                    + "http://www.apache.org/licenses/\n\n"
+                    + "Copyright 2026 Shining.126 - Luis Stefano Pislaru\n\n"
+                    + "Licensed under the Apache License, Version 2.0 (the \"License\");\n"
+                    + "you may not use this file except in compliance with the License.\n"
+                    + "You may obtain a copy of the License at:\n\n"
+                    + "    http://www.apache.org/licenses/LICENSE-2.0\n\n"
+                    + "Unless required by applicable law or agreed to in writing, software\n"
+                    + "distributed under the License is distributed on an \"AS IS\" BASIS,\n"
+                    + "WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n"
+                    + "See the License for the specific language governing permissions and\n"
+                    + "limitations under the License.\n\n"
+                    + "Sintesi dei termini principali:\n"
+                    + "• Consentiti uso commerciale, modifica, distribuzione e uso privato.\n"
+                    + "• Obbligo di mantenere l'avviso di copyright, la licenza e indicare eventuali modifiche.\n"
+                    + "• Include concessione di brevetto; software fornito 'così com'è' senza garanzie.";
 
     // ==================== PICKER & HANDLER I/O ====================
 

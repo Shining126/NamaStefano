@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 
 /**
  * Wrapper tipizzato su {@link SharedPreferences} per salvare e leggere tutte le configurazioni
@@ -32,6 +33,13 @@ public class PrefsManager {
     private static final String KEY_DEBUG_MODE = "debug_mode";
     private static final String KEY_LOGGING_ENABLED = "logging_enabled";
     private static final String KEY_CHEAT_PDF = "cheat_pdf_enabled";
+    private static final String KEY_USER_FIRST_NAME = "user_first_name";
+    private static final String KEY_USER_LAST_NAME = "user_last_name";
+    private static final String KEY_USER_AVATAR_COLOR = "user_avatar_color";
+    private static final String KEY_PRIVACY_CONSENT = "privacy_consent_accepted";
+    private static final String KEY_DIAMDSYNC_SERVER = "diamdsync_server_url";
+    private static final String KEY_DIAMDSYNC_USER = "diamdsync_username";
+    private static final String KEY_DIAMDSYNC_PASS = "diamdsync_password";
 
     // Identificativi dei temi supportati (risolti in colori concreti da ThemePalette)
     public static final String THEME_DARK = "dark";
@@ -104,6 +112,122 @@ public class PrefsManager {
      */
     public boolean isPdfUploadEnabled() {
         return isDebugMode() || isCheatPdfEnabled();
+    }
+
+    // ==================== PROFILO UTENTE, AVATAR & PRIVACY ====================
+
+    public String getUserFirstName() {
+        return prefs.getString(KEY_USER_FIRST_NAME, "").trim();
+    }
+
+    public void setUserFirstName(String firstName) {
+        prefs.edit().putString(KEY_USER_FIRST_NAME, firstName != null ? firstName.trim() : "").apply();
+    }
+
+    public String getUserLastName() {
+        return prefs.getString(KEY_USER_LAST_NAME, "").trim();
+    }
+
+    public void setUserLastName(String lastName) {
+        prefs.edit().putString(KEY_USER_LAST_NAME, lastName != null ? lastName.trim() : "").apply();
+    }
+
+    /** Restituisce il nome completo dell'utente oppure un segnaposto se non ancora configurato. */
+    public String getUserFullName() {
+        String f = getUserFirstName();
+        String l = getUserLastName();
+        if (f.isEmpty() && l.isEmpty()) return "Profilo non configurato";
+        if (f.isEmpty()) return l;
+        if (l.isEmpty()) return f;
+        return f + " " + l;
+    }
+
+    /**
+     * Calcola le iniziali per l'avatar circolare usando SOLO la prima parola del nome
+     * (ignorando eventuali secondi nomi) e la prima parola del cognome.
+     */
+    public String getUserInitials() {
+        return computeInitials(getUserFirstName(), getUserLastName());
+    }
+
+    /** Utility statica per calcolare le iniziali in anteprima live (primo nome + cognome). */
+    public static String computeInitials(String firstName, String lastName) {
+        String firstChar = extractFirstWordInitial(firstName);
+        String lastChar = extractFirstWordInitial(lastName);
+        String combined = (firstChar + lastChar).toUpperCase(Locale.ROOT);
+        return combined.isEmpty() ? "?" : combined;
+    }
+
+    private static String extractFirstWordInitial(String raw) {
+        if (raw == null) return "";
+        String clean = raw.trim();
+        if (clean.isEmpty()) return "";
+        // Prende solo il primo token prima di eventuali spazi (ignora secondi nomi)
+        int space = clean.indexOf(' ');
+        String firstToken = (space > 0) ? clean.substring(0, space) : clean;
+        return firstToken.isEmpty() ? "" : firstToken.substring(0, 1);
+    }
+
+    /**
+     * Restituisce il colore esadecimale casuale assegnato all'avatar utente;
+     * al primo accesso ne genera uno casuale dalla palette e lo salva in modo persistente.
+     */
+    public String getUserAvatarColor() {
+        String saved = prefs.getString(KEY_USER_AVATAR_COLOR, "").trim();
+        if (saved.matches("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")) {
+            return saved;
+        }
+        String picked = ThemePalette.CUSTOM_COLORS[new Random().nextInt(ThemePalette.CUSTOM_COLORS.length)];
+        prefs.edit().putString(KEY_USER_AVATAR_COLOR, picked).apply();
+        return picked;
+    }
+
+    public boolean isPrivacyConsentAccepted() {
+        return prefs.getBoolean(KEY_PRIVACY_CONSENT, false);
+    }
+
+    public void setPrivacyConsentAccepted(boolean accepted) {
+        prefs.edit().putBoolean(KEY_PRIVACY_CONSENT, accepted).apply();
+    }
+
+    /**
+     * Indica se un utente che ha già completato un vecchio onboarding deve compilare
+     * le nuove informazioni introdotte dalla v1.9.8 (consenso privacy Gemini, nome e cognome).
+     */
+    public boolean needsProfileOrPrivacyMigration() {
+        return !isPrivacyConsentAccepted()
+                || getUserFirstName().isEmpty()
+                || getUserLastName().isEmpty();
+    }
+
+    // ==================== DIAMDSYNC (SALVATAGGIO LOCALE CREDENZIALI) ====================
+
+    public String getDiamdSyncServer() {
+        return prefs.getString(KEY_DIAMDSYNC_SERVER, "").trim();
+    }
+
+    public void setDiamdSyncServer(String url) {
+        prefs.edit().putString(KEY_DIAMDSYNC_SERVER, url != null ? url.trim() : "").apply();
+    }
+
+    public String getDiamdSyncUsername() {
+        return prefs.getString(KEY_DIAMDSYNC_USER, "").trim();
+    }
+
+    public void setDiamdSyncUsername(String username) {
+        prefs.edit().putString(KEY_DIAMDSYNC_USER, username != null ? username.trim() : "").apply();
+    }
+
+    public String getDiamdSyncPassword() {
+        return prefs.getString(KEY_DIAMDSYNC_PASS, "");
+    }
+
+    public void setDiamdSyncPassword(String password) {
+        prefs.edit().putString(KEY_DIAMDSYNC_PASS, password != null ? password : "").apply();
+    }
+
+    public boolean hasDiamdSyncSaved() {
+        return !getDiamdSyncServer().isEmpty() && !getDiamdSyncUsername().isEmpty();
     }
 
     public String getTheme() {
@@ -284,6 +408,10 @@ public class PrefsManager {
 
         StringBuilder sb = new StringBuilder();
         sb.append("onboarding_done = ").append(isOnboardingCompleted()).append("\n");
+        sb.append("privacy_consent_accepted = ").append(isPrivacyConsentAccepted()).append("\n");
+        sb.append("user_first_name = ").append(getUserFirstName()).append("\n");
+        sb.append("user_last_name = ").append(getUserLastName()).append("\n");
+        sb.append("user_avatar_color = ").append(getUserAvatarColor()).append("\n");
         sb.append("debug_mode = ").append(isDebugMode()).append("\n");
         sb.append("logging_enabled = ").append(isLoggingEnabled()).append("\n");
         sb.append("cheat_pdf_enabled = ").append(isCheatPdfEnabled()).append("\n");
@@ -292,6 +420,9 @@ public class PrefsManager {
         sb.append("active_brand = ").append(getBrand()).append("\n");
         sb.append("custom_brands_json = ").append(prefs.getString(KEY_CUSTOM_BRANDS, "[]")).append("\n");
         sb.append("gemini_api_key = ").append(maskedKey).append("\n");
+        sb.append("diamdsync_server_url = ").append(getDiamdSyncServer()).append("\n");
+        sb.append("diamdsync_username = ").append(getDiamdSyncUsername()).append("\n");
+        sb.append("diamdsync_password = ").append(getDiamdSyncPassword().isEmpty() ? "(vuota)" : "***").append("\n");
         sb.append("update_server_url = ").append(getUpdateUrl()).append("\n");
         sb.append("auto_check_update = ").append(isAutoCheckUpdate()).append("\n");
         return sb.toString();
@@ -324,6 +455,11 @@ public class PrefsManager {
         sb.append("debug_mode=").append(isDebugMode()).append("\n");
         sb.append("logging_enabled=").append(isLoggingEnabled()).append("\n");
         sb.append("cheat_pdf_enabled=").append(isCheatPdfEnabled()).append("\n");
+        sb.append("user_first_name=").append(getUserFirstName()).append("\n");
+        sb.append("user_last_name=").append(getUserLastName()).append("\n");
+        sb.append("privacy_consent_accepted=").append(isPrivacyConsentAccepted()).append("\n");
+        sb.append("diamdsync_server_url=").append(getDiamdSyncServer()).append("\n");
+        sb.append("diamdsync_username=").append(getDiamdSyncUsername()).append("\n");
         return sb.toString();
     }
 
@@ -414,6 +550,26 @@ public class PrefsManager {
                     break;
                 case "cheat_pdf_enabled":
                     setCheatPdfEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                case "user_first_name":
+                    setUserFirstName(val);
+                    applied++;
+                    break;
+                case "user_last_name":
+                    setUserLastName(val);
+                    applied++;
+                    break;
+                case "privacy_consent_accepted":
+                    setPrivacyConsentAccepted("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                case "diamdsync_server_url":
+                    setDiamdSyncServer(val);
+                    applied++;
+                    break;
+                case "diamdsync_username":
+                    setDiamdSyncUsername(val);
                     applied++;
                     break;
                 default:

@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
@@ -12,7 +13,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,6 +25,7 @@ import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -30,6 +34,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.List;
+import java.util.Random;
 
 /**
  * Controller del flusso di primo accesso (Onboarding) in stile **Google Pixel / Material 3 Expressive**.
@@ -54,6 +59,8 @@ public class OnboardingController {
     private static final int PIXEL_BLUE_BOTTOM = Color.parseColor("#1D4ED8");
 
     private final MainActivity host;
+    private final Random shapeRng = new Random();
+    private int brandShapeIndex = 0;
     private AnimatorSet runningSplashAnim;
 
     public OnboardingController(MainActivity host) {
@@ -449,11 +456,12 @@ public class OnboardingController {
     }
 
     /**
-     * Renderizza uno dei 3 passaggi del wizard in stile Google Pixel Material 3 Expressive:
+     * Renderizza uno dei 5 passaggi del wizard in stile Google Pixel Material 3 Expressive:
      * barra superiore con freccia circolare Indietro e icona centrata, grande titolo a sinistra,
      * forma organica animata al centro e pulsanti pill a tutta larghezza in basso.
      *
-     * @param step       indice dello step (0 = Brand, 1 = Stile/Tema, 2 = Gemini AI).
+     * @param step       indice dello step (0 = Profilo Nome/Cognome, 1 = Brand,
+     *                   2 = Stile/Tema, 3 = Privacy Gemini, 4 = Gemini API Key).
      * @param animateDir direzione transizione orizzontale (+1 avanti, -1 indietro, 0 nessuna animazione).
      */
     private void showOnboardingStep(int step, int animateDir) {
@@ -463,24 +471,32 @@ public class OnboardingController {
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
 
+        final int totalSteps = 5;
+
         LinearLayout shell = new LinearLayout(host);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(palette.bg);
         host.applyInsetsWithKeyboard(shell, null, null);
 
         int[] stepIcons = {
+                R.drawable.ic_settings,
                 R.drawable.ic_stock,
                 R.drawable.ic_settings,
+                R.drawable.ic_ai,
                 R.drawable.ic_ai
         };
         String[] titles = {
+                "Il tuo\nprofilo",
                 "Scegli il tuo\nbrand",
                 "Scegli lo stile\ndell'app",
+                "Privacy e\nGemini AI",
                 "Collega\nGemini AI"
         };
         String[] subtitles = {
+                "Inserisci nome e cognome per personalizzare il tuo profilo e l'avatar con le tue iniziali.",
                 "Usato come contesto nell'analisi AI dei fogli giacenza. Potrai cambiarlo quando vuoi.",
                 "Prova i temi scuri, chiari o i 30 colori personalizzati con anteprima dal vivo.",
+                "Prima di collegare la tua API Key, leggi come vengono trattati i dati e come funzionano i limiti gratuiti Google.",
                 "Inserisci la tua API Key per analizzare foto e tabulati. Salvata solo sul telefono."
         };
 
@@ -512,7 +528,7 @@ public class OnboardingController {
         topBar.addView(topIcon, topIconLp);
 
         TextView stepCountPill = new TextView(host);
-        stepCountPill.setText((step + 1) + " / 3");
+        stepCountPill.setText((step + 1) + " / " + totalSteps);
         stepCountPill.setTextSize(12);
         stepCountPill.setTypeface(Typeface.DEFAULT_BOLD);
         stepCountPill.setTextColor(palette.textSecondary);
@@ -526,7 +542,7 @@ public class OnboardingController {
         shell.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 2) Area centrale scrollabile (titolo espressivo + forma animata centrale + controlli dello step)
+        // 2) Area centrale scrollabile
         ScrollView scroll = new ScrollView(host);
         scroll.setFillViewport(true);
 
@@ -552,24 +568,65 @@ public class OnboardingController {
         subLp.topMargin = ui.dp(8);
         pageBody.addView(subTv, subLp);
 
+        final CheckBox[] privacyCbRef = new CheckBox[1];
+        final EditText[] firstNameRef = new EditText[1];
+        final EditText[] lastNameRef = new EditText[1];
         final EditText[] apiKeyRef = new EditText[1];
         int heroShapeColor = softTonalColor(palette.accent, palette.isLight);
         int heroShapeFg = ThemePalette.contrastTextFor(heroShapeColor);
 
         if (step == 0) {
-            // Forma centrale grande stile Pixel con nome del brand attivo al centro
-            FrameLayout heroWrap = createExpressiveHero(ui.dp(152), heroShapeColor);
-            TextView activeBrandTv = new TextView(host);
-            activeBrandTv.setText(prefs.getBrand());
-            activeBrandTv.setTextSize(19);
-            activeBrandTv.setTypeface(Typeface.DEFAULT_BOLD);
-            activeBrandTv.setTextColor(heroShapeFg);
-            activeBrandTv.setGravity(Gravity.CENTER);
-            activeBrandTv.setPadding(ui.dp(14), 0, ui.dp(14), 0);
-            FrameLayout.LayoutParams abLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            abLp.gravity = Gravity.CENTER;
-            heroWrap.addView(activeBrandTv, abLp);
+            // STEP 0: Profilo utente (Nome + Cognome con anteprima live dell'avatar circolare)
+            LinearLayout profileSec = buildProfileFieldsSection(firstNameRef, lastNameRef);
+            LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            prLp.topMargin = ui.dp(18);
+            pageBody.addView(profileSec, prLp);
+        } else if (step == 1) {
+            // STEP 1: Brand — grande forma geometrica Pixel pulita che cambia sagoma casualmente
+            brandShapeIndex = pickNextRandomBrandShape();
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(146), heroShapeColor, brandShapeIndex);
+            LinearLayout heroCenter = new LinearLayout(host);
+            heroCenter.setGravity(Gravity.CENTER);
+            heroCenter.setPadding(0, ui.dp(16), 0, ui.dp(16));
+            heroCenter.addView(heroWrap);
+            pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            populatePixelBrandPills(pageBody, () -> showOnboardingStep(1, 0));
+        } else if (step == 2) {
+            // STEP 2: Stile / Tema + 30 colori
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(88), heroShapeColor);
+            ImageView themeIc = new ImageView(host);
+            themeIc.setImageResource(R.drawable.ic_settings);
+            themeIc.setColorFilter(heroShapeFg);
+            FrameLayout.LayoutParams tiLp = new FrameLayout.LayoutParams(ui.dp(30), ui.dp(30));
+            tiLp.gravity = Gravity.CENTER;
+            heroWrap.addView(themeIc, tiLp);
+
+            LinearLayout heroCenter = new LinearLayout(host);
+            heroCenter.setGravity(Gravity.CENTER);
+            heroCenter.setPadding(0, ui.dp(12), 0, ui.dp(12));
+            heroCenter.addView(heroWrap);
+            pageBody.addView(heroCenter);
+
+            populatePixelThemePills(pageBody, () -> showOnboardingStep(2, 0));
+        } else if (step == 3) {
+            // STEP 3: Consenso Privacy & utilizzo Google Gemini API Key (prima di inserire la API Key)
+            LinearLayout privacyCard = buildPrivacyConsentSection(privacyCbRef);
+            LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pcLp.topMargin = ui.dp(18);
+            pageBody.addView(privacyCard, pcLp);
+        } else {
+            // STEP 4: Gemini API Key (opzionale)
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(136), heroShapeColor);
+            ImageView aiIc = new ImageView(host);
+            aiIc.setImageResource(R.drawable.ic_ai);
+            aiIc.setColorFilter(heroShapeFg);
+            FrameLayout.LayoutParams aiLp = new FrameLayout.LayoutParams(ui.dp(44), ui.dp(44));
+            aiLp.gravity = Gravity.CENTER;
+            heroWrap.addView(aiIc, aiLp);
 
             LinearLayout heroCenter = new LinearLayout(host);
             heroCenter.setGravity(Gravity.CENTER);
@@ -578,44 +635,6 @@ public class OnboardingController {
             pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-            // Pillole brand borderless in stile Pixel
-            populatePixelBrandPills(pageBody, () -> showOnboardingStep(0, 0));
-        } else if (step == 1) {
-            // Anteprima compatta della forma animata con i colori live del tema selezionato
-            FrameLayout heroWrap = createExpressiveHero(ui.dp(92), heroShapeColor);
-            ImageView themeIc = new ImageView(host);
-            themeIc.setImageResource(R.drawable.ic_settings);
-            themeIc.setColorFilter(heroShapeFg);
-            FrameLayout.LayoutParams tiLp = new FrameLayout.LayoutParams(ui.dp(32), ui.dp(32));
-            tiLp.gravity = Gravity.CENTER;
-            heroWrap.addView(themeIc, tiLp);
-
-            LinearLayout heroCenter = new LinearLayout(host);
-            heroCenter.setGravity(Gravity.CENTER);
-            heroCenter.setPadding(0, ui.dp(14), 0, ui.dp(14));
-            heroCenter.addView(heroWrap);
-            pageBody.addView(heroCenter);
-
-            // Selettore temi + 30 colori in stile pill Material 3
-            populatePixelThemePills(pageBody, () -> showOnboardingStep(1, 0));
-        } else {
-            // Forma centrale grande stile Pixel con icona AI al centro
-            FrameLayout heroWrap = createExpressiveHero(ui.dp(144), heroShapeColor);
-            ImageView aiIc = new ImageView(host);
-            aiIc.setImageResource(R.drawable.ic_ai);
-            aiIc.setColorFilter(heroShapeFg);
-            FrameLayout.LayoutParams aiLp = new FrameLayout.LayoutParams(ui.dp(46), ui.dp(46));
-            aiLp.gravity = Gravity.CENTER;
-            heroWrap.addView(aiIc, aiLp);
-
-            LinearLayout heroCenter = new LinearLayout(host);
-            heroCenter.setGravity(Gravity.CENTER);
-            heroCenter.setPadding(0, ui.dp(18), 0, ui.dp(18));
-            heroCenter.addView(heroWrap);
-            pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-            // Campo API Key stile pill arrotondato + link Google AI Studio
             EditText apiInput = ui.createStyledEditText("Incolla qui la tua Gemini API Key...");
             apiInput.setText(prefs.getApiKey());
             apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -679,7 +698,34 @@ public class OnboardingController {
         bottomStack.setBackgroundColor(palette.bg);
         bottomStack.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(20));
 
-        if (step < 2) {
+        if (step == 0) {
+            Button nextPill = createPixelFullPill("Avanti", true);
+            nextPill.setOnClickListener(v -> {
+                String fn = firstNameRef[0] != null ? firstNameRef[0].getText().toString().trim() : "";
+                String ln = lastNameRef[0] != null ? lastNameRef[0].getText().toString().trim() : "";
+                if (fn.isEmpty() || ln.isEmpty()) {
+                    ui.toast("Inserisci sia il nome che il cognome per continuare.");
+                    return;
+                }
+                prefs.setUserFirstName(fn);
+                prefs.setUserLastName(ln);
+                showOnboardingStep(1, 1);
+            });
+            bottomStack.addView(nextPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else if (step == 3) {
+            Button acceptPill = createPixelFullPill("Accetto e continua", true);
+            acceptPill.setOnClickListener(v -> {
+                if (privacyCbRef[0] == null || !privacyCbRef[0].isChecked()) {
+                    ui.toast("Spunta la casella per confermare di aver letto l'informativa privacy e limiti Google.");
+                    return;
+                }
+                prefs.setPrivacyConsentAccepted(true);
+                showOnboardingStep(4, 1);
+            });
+            bottomStack.addView(acceptPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else if (step < 4) {
             Button nextPill = createPixelFullPill("Avanti", true);
             nextPill.setOnClickListener(v -> showOnboardingStep(step + 1, 1));
             bottomStack.addView(nextPill, new LinearLayout.LayoutParams(
@@ -727,11 +773,292 @@ public class OnboardingController {
         }
     }
 
+    // ==================== SCHERMATA MIGRAZIONE (UTENTI DA VERSIONI PRECEDENTI) ====================
+
+    /**
+     * Mostra una schermata guidata compatta agli utenti che aggiornano da una versione precedente
+     * (con onboarding già completato) per raccogliere esclusivamente le nuove informazioni mancanti:
+     * Nome, Cognome e consenso Privacy/Gemini API, preservando intatti stock e impostazioni esistenti.
+     */
+    public void showMigrationSetupScreen() {
+        cancelSplashAnim();
+        host.refreshPalette();
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+
+        boolean needProfile = prefs.getUserFirstName().isEmpty() || prefs.getUserLastName().isEmpty();
+        boolean needPrivacy = !prefs.isPrivacyConsentAccepted();
+
+        LinearLayout shell = new LinearLayout(host);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(palette.bg);
+        host.applyInsetsWithKeyboard(shell, null, null);
+
+        // Barra superiore con icona centrata e badge aggiornamento
+        FrameLayout topBar = new FrameLayout(host);
+        topBar.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(6));
+
+        ImageView topIcon = new ImageView(host);
+        topIcon.setImageResource(R.drawable.ic_settings);
+        topIcon.setColorFilter(softTonalColor(palette.accent, palette.isLight));
+        FrameLayout.LayoutParams topIconLp = new FrameLayout.LayoutParams(ui.dp(28), ui.dp(28));
+        topIconLp.gravity = Gravity.CENTER;
+        topBar.addView(topIcon, topIconLp);
+
+        TextView badge = new TextView(host);
+        badge.setText("Aggiornamento");
+        badge.setTextSize(11);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTextColor(palette.accentText);
+        badge.setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5));
+        badge.setBackground(ThemePalette.roundedRect(palette.accent, 0, 0, ui.dp(14)));
+        FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        topBar.addView(badge, bLp);
+
+        shell.addView(topBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(host);
+        scroll.setFillViewport(true);
+
+        LinearLayout body = new LinearLayout(host);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(ui.dp(24), ui.dp(10), ui.dp(24), ui.dp(18));
+
+        TextView titleTv = new TextView(host);
+        titleTv.setText("Completa le novità\ndella versione");
+        titleTv.setTextSize(30);
+        titleTv.setLineSpacing(ui.dp(2), 1f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextColor(palette.textPrimary);
+        body.addView(titleTv);
+
+        TextView subTv = new TextView(host);
+        subTv.setText("Il tuo stock, i tuoi snapshot e le impostazioni sono già salvi. Completa solo questi nuovi campi per continuare:");
+        subTv.setTextSize(14);
+        subTv.setLineSpacing(ui.dp(2), 1f);
+        subTv.setTextColor(palette.textSecondary);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = ui.dp(8);
+        body.addView(subTv, sLp);
+
+        final EditText[] firstNameRef = new EditText[1];
+        final EditText[] lastNameRef = new EditText[1];
+        final CheckBox[] privacyCbRef = new CheckBox[1];
+
+        if (needProfile) {
+            LinearLayout profileSec = buildProfileFieldsSection(firstNameRef, lastNameRef);
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pLp.topMargin = ui.dp(18);
+            body.addView(profileSec, pLp);
+        }
+
+        if (needPrivacy) {
+            LinearLayout privacySec = buildPrivacyConsentSection(privacyCbRef);
+            LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            prLp.topMargin = ui.dp(18);
+            body.addView(privacySec, prLp);
+        }
+
+        scroll.addView(body);
+        shell.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout bottomStack = new LinearLayout(host);
+        bottomStack.setOrientation(LinearLayout.VERTICAL);
+        bottomStack.setBackgroundColor(palette.bg);
+        bottomStack.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(20));
+
+        Button saveContinuePill = createPixelFullPill("Salva e continua", true);
+        saveContinuePill.setOnClickListener(v -> {
+            if (needProfile) {
+                String fn = firstNameRef[0] != null ? firstNameRef[0].getText().toString().trim() : "";
+                String ln = lastNameRef[0] != null ? lastNameRef[0].getText().toString().trim() : "";
+                if (fn.isEmpty() || ln.isEmpty()) {
+                    ui.toast("Inserisci sia il nome che il cognome per continuare.");
+                    return;
+                }
+                prefs.setUserFirstName(fn);
+                prefs.setUserLastName(ln);
+            }
+            if (needPrivacy) {
+                if (privacyCbRef[0] == null || !privacyCbRef[0].isChecked()) {
+                    ui.toast("Accetta l'informativa privacy e utilizzo Gemini AI per proseguire.");
+                    return;
+                }
+                prefs.setPrivacyConsentAccepted(true);
+            }
+            AppLogger.ok("MIGRATION", "Migrazione profilo e consenso privacy completata");
+            host.enterMainApp();
+        });
+        bottomStack.addView(saveContinuePill, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        shell.addView(bottomStack, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        host.setContentView(shell);
+        host.applySystemBarsCustom(palette.bg, palette.bg, palette.isLight);
+        shell.requestApplyInsets();
+    }
+
+    // ==================== SEZIONI RIUTILIZZABILI (PRIVACY & PROFILO) ====================
+
+    /** Costruisce il blocco informativo su privacy, dati inviati a Gemini e limiti/tariffe Google + checkbox consenso. */
+    private LinearLayout buildPrivacyConsentSection(CheckBox[] cbOut) {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16));
+        box.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
+
+        TextView head1 = new TextView(host);
+        head1.setText("Trattamento dei dati con Google Gemini");
+        head1.setTextSize(14);
+        head1.setTypeface(Typeface.DEFAULT_BOLD);
+        head1.setTextColor(palette.textPrimary);
+        box.addView(head1);
+
+        TextView p1 = new TextView(host);
+        p1.setText("• Le foto o i documenti che scegli nella sezione AI vengono inviati direttamente alle API di Google Gemini usando la tua API Key personale per estrarre modelli e giacenze.\n"
+                + "• L'app non utilizza server intermedi di terze parti: inventario, snapshot, API Key e impostazioni restano salvati localmente sul tuo dispositivo.");
+        p1.setTextSize(13);
+        p1.setLineSpacing(ui.dp(2), 1f);
+        p1.setTextColor(palette.textSecondary);
+        LinearLayout.LayoutParams p1Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p1Lp.topMargin = ui.dp(6);
+        box.addView(p1, p1Lp);
+
+        TextView head2 = new TextView(host);
+        head2.setText("Limiti gratuiti e tariffe Google");
+        head2.setTextSize(14);
+        head2.setTypeface(Typeface.DEFAULT_BOLD);
+        head2.setTextColor(palette.textPrimary);
+        LinearLayout.LayoutParams h2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        h2Lp.topMargin = ui.dp(14);
+        box.addView(head2, h2Lp);
+
+        TextView p2 = new TextView(host);
+        p2.setText("• L'uso delle API Google Gemini è gratuito fino ai limiti di quota stabiliti da Google su Google AI Studio.\n"
+                + "• Oltre tali limiti (o se attivi la fatturazione sul tuo account Google) si applica esclusivamente il tariffario imposto da Google e non da questa applicazione.");
+        p2.setTextSize(13);
+        p2.setLineSpacing(ui.dp(2), 1f);
+        p2.setTextColor(palette.textSecondary);
+        LinearLayout.LayoutParams p2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p2Lp.topMargin = ui.dp(6);
+        box.addView(p2, p2Lp);
+
+        CheckBox consentCb = new CheckBox(host);
+        consentCb.setText("Ho letto e compreso l'informativa sulla privacy, l'invio dei dati a Google Gemini tramite la mia API Key e i limiti/tariffe imposti da Google.");
+        consentCb.setTextSize(13);
+        consentCb.setTypeface(Typeface.DEFAULT_BOLD);
+        consentCb.setTextColor(palette.textPrimary);
+        consentCb.setChecked(prefs.isPrivacyConsentAccepted());
+        consentCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.topMargin = ui.dp(14);
+        box.addView(consentCb, cbLp);
+
+        cbOut[0] = consentCb;
+        return box;
+    }
+
+    /** Costruisce l'anteprima live dell'avatar circolare (iniziali primo nome + cognome) e i campi Nome/Cognome. */
+    private LinearLayout buildProfileFieldsSection(EditText[] firstNameOut, EditText[] lastNameOut) {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+
+        LinearLayout wrap = new LinearLayout(host);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        int avatarBg = ThemePalette.safeParseColor(prefs.getUserAvatarColor(), "#2563EB");
+        int avatarFg = ThemePalette.contrastTextFor(avatarBg);
+
+        final TextView avatarPreview = new TextView(host);
+        avatarPreview.setText(prefs.getUserInitials());
+        avatarPreview.setTextSize(30);
+        avatarPreview.setTypeface(Typeface.DEFAULT_BOLD);
+        avatarPreview.setTextColor(avatarFg);
+        avatarPreview.setGravity(Gravity.CENTER);
+        avatarPreview.setBackground(ThemePalette.roundedRect(avatarBg, 0, 0, ui.dp(44)));
+
+        LinearLayout avatarRow = new LinearLayout(host);
+        avatarRow.setGravity(Gravity.CENTER);
+        avatarRow.setPadding(0, ui.dp(4), 0, ui.dp(18));
+        avatarRow.addView(avatarPreview, new LinearLayout.LayoutParams(ui.dp(88), ui.dp(88)));
+        wrap.addView(avatarRow);
+
+        final EditText firstEt = ui.createStyledEditText("Nome (es. Mario)");
+        firstEt.setText(prefs.getUserFirstName());
+        firstEt.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+        firstEt.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
+        wrap.addView(firstEt, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final EditText lastEt = ui.createStyledEditText("Cognome (es. Rossi)");
+        lastEt.setText(prefs.getUserLastName());
+        lastEt.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+        lastEt.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
+        LinearLayout.LayoutParams lnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lnLp.topMargin = ui.dp(12);
+        wrap.addView(lastEt, lnLp);
+
+        TextWatcher liveInitialsWatcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                avatarPreview.setText(PrefsManager.computeInitials(
+                        firstEt.getText().toString(), lastEt.getText().toString()));
+            }
+        };
+        firstEt.addTextChangedListener(liveInitialsWatcher);
+        lastEt.addTextChangedListener(liveInitialsWatcher);
+
+        firstNameOut[0] = firstEt;
+        lastNameOut[0] = lastEt;
+        return wrap;
+    }
+
+    /** Estrae un nuovo indice di forma geometrica diverso dal precedente per variare lo step Brand. */
+    private int pickNextRandomBrandShape() {
+        int next = shapeRng.nextInt(PixelShapesView.SHAPE_COUNT);
+        if (next == brandShapeIndex) {
+            next = (next + 1 + shapeRng.nextInt(PixelShapesView.SHAPE_COUNT - 1)) % PixelShapesView.SHAPE_COUNT;
+        }
+        return next;
+    }
+
     /** Crea il contenitore della grande forma organica animata in stile Pixel Expressive. */
     private FrameLayout createExpressiveHero(int sizePx, int shapeColor) {
         FrameLayout wrap = new FrameLayout(host);
         wrap.setLayoutParams(new LinearLayout.LayoutParams(sizePx, sizePx));
         PixelShapesView shape = PixelShapesView.createStepBadge(host, shapeColor);
+        wrap.addView(shape, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return wrap;
+    }
+
+    /** Crea il contenitore della forma animata partendo da una specifica sagoma geometrica. */
+    private FrameLayout createExpressiveHero(int sizePx, int shapeColor, int startShapeIndex) {
+        FrameLayout wrap = new FrameLayout(host);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(sizePx, sizePx));
+        PixelShapesView shape = PixelShapesView.createStepBadge(host, shapeColor, startShapeIndex);
         wrap.addView(shape, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return wrap;
