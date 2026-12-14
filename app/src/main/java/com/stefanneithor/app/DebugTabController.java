@@ -188,21 +188,34 @@ public class DebugTabController {
         logCard.addView(logBtnRow2, lb2Lp);
         col.addView(logCard);
 
-        // 4) Azioni forzate (test e diagnostica)
+        // 4) Azioni forzate (flussi applicativi, OTA, wizard, manutenzione)
         LinearLayout forceCard = ui.createCard();
-        forceCard.addView(ui.sectionTitle("Azioni forzate & Test"));
+        forceCard.addView(ui.sectionTitle("Azioni forzate"));
         forceCard.addView(ui.sectionSubtitle(
-                "Strumenti per forzare flussi interni e verificare il comportamento dell'app."));
+                "Forza l'esecuzione di flussi interni dell'app (OTA, animazione, configurazione guidata e manutenzione)."));
 
         addActionBtn(forceCard, "Forza controllo aggiornamenti OTA", false, v -> {
             AppLogger.i("DEBUG", "Controllo OTA forzato dalla scheda Debug");
             host.getUpdateController().checkForAppUpdate(false);
         });
 
-        addActionBtn(forceCard, "Riesegui animazione \'Wizard_INIT\' ", false, v -> {
-            AppLogger.i("DEBUG", "Riavvio forzato animazione onboarding");
+        // Vecchio pulsante corretto: riproduce SOLO l'animazione 3D iniziale e rientra subito nell'app
+        addActionBtn(forceCard, "Riesegui animazione 'Wizard_INIT'", false, v -> {
+            AppLogger.i("DEBUG", "Riproduzione sola animazione 3D iniziale (Wizard_INIT)");
+            host.getOnboardingController().showAnimationOnly();
+        });
+
+        // Unione completa di animazione 3D + schermata Benvenuto + wizard di configurazione
+        addActionBtn(forceCard, "Animazione e configurazione 'WIZARD_VERIFY'", false, v -> {
+            AppLogger.i("DEBUG", "Avvio flusso completo animazione e configurazione (WIZARD_VERIFY)");
             prefs.setOnboardingCompleted(false);
             host.getOnboardingController().showOnboardingAnimation();
+        });
+
+        // Apre direttamente il wizard di configurazione saltando l'animazione 3D iniziale
+        addActionBtn(forceCard, "Riesegui configurazione 'WIZARD_CONFIG'", false, v -> {
+            AppLogger.i("DEBUG", "Apertura diretta wizard di configurazione senza animazione (WIZARD_CONFIG)");
+            host.getOnboardingController().showOnboardingStep(0);
         });
 
         addActionBtn(forceCard, "Forza salvataggio Snapshot manuale", false, v -> {
@@ -213,30 +226,12 @@ public class DebugTabController {
             host.renderActiveTab();
         });
 
-        addActionBtn(forceCard, "Inserisci 2 articoli finti di test", false, v -> {
-            String ts = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
-            db.insertItem(new StockItem(0, "DBG-" + ts + "-A", "Debug Test Phone Pro", "256GB", "Blue", 5));
-            db.insertItem(new StockItem(0, "DBG-" + ts + "-B", "Debug Test Phone Lite", "128GB", "Black", 0));
-            AppLogger.ok("DEBUG", "Inseriti 2 articoli di test (tag " + ts + ")");
-            ui.toast("Inseriti 2 articoli di test in Stock");
-            host.renderActiveTab();
-        });
-
         addActionBtn(forceCard, "Pulisci cache foto fotocamera", false, v -> {
             LocalFileProvider.cleanupOldCaptures(host, null);
             AppLogger.ok("DEBUG", "Cache foto fotocamera pulita manualmente");
             ui.toast("Cache foto fotocamera pulita");
             host.renderActiveTab();
         });
-
-        addActionBtn(forceCard, "Scrivi evento di errore simulato nei log", false, v -> {
-            AppLogger.e("DEBUG_TEST", "Errore simulato manualmente per verifica logging",
-                    new IllegalStateException("TestException generata da Debug Mode"));
-            ui.toast("Errore di test scritto nel file .log");
-            host.renderActiveTab();
-        });
-
-        addActionBtn(forceCard, "Simula crash non gestito (test handler)", true, v -> confirmTestCrash());
 
         addActionBtn(forceCard, "Disattiva Modalità Debug", true, v -> {
             prefs.setDebugMode(false);
@@ -246,6 +241,32 @@ public class DebugTabController {
         });
 
         col.addView(forceCard);
+
+        // 5) Test & Simulazioni (card separata dalle azioni forzate)
+        LinearLayout testCard = ui.createCard();
+        testCard.addView(ui.sectionTitle("Test & Simulazioni"));
+        testCard.addView(ui.sectionSubtitle(
+                "Strumenti dedicati ai test: dati fittizi in database, errori simulati e verifica crash handler."));
+
+        addActionBtn(testCard, "Inserisci 2 articoli finti di test", false, v -> {
+            String ts = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
+            db.insertItem(new StockItem(0, "DBG-" + ts + "-A", "Debug Test Phone Pro", "256GB", "Blue", 5));
+            db.insertItem(new StockItem(0, "DBG-" + ts + "-B", "Debug Test Phone Lite", "128GB", "Black", 0));
+            AppLogger.ok("DEBUG", "Inseriti 2 articoli di test (tag " + ts + ")");
+            ui.toast("Inseriti 2 articoli di test in Stock");
+            host.renderActiveTab();
+        });
+
+        addActionBtn(testCard, "Scrivi evento di errore simulato nei log", false, v -> {
+            AppLogger.e("DEBUG_TEST", "Errore simulato manualmente per verifica logging",
+                    new IllegalStateException("TestException generata da Debug Mode"));
+            ui.toast("Errore di test scritto nel file .log");
+            host.renderActiveTab();
+        });
+
+        addActionBtn(testCard, "Simula crash non gestito (test handler)", true, v -> confirmTestCrash());
+
+        col.addView(testCard);
 
         scroll.addView(col);
         return scroll;

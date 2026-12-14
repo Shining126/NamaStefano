@@ -347,6 +347,23 @@ public class SettingsTabController {
         sepLp.bottomMargin = ui.dp(10);
         body.addView(sep, sepLp);
 
+        // Riquadro 1: Modalità Debug
+        LinearLayout debugBox = new LinearLayout(host);
+        debugBox.setOrientation(LinearLayout.VERTICAL);
+        debugBox.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+        debugBox.setBackground(ThemePalette.roundedRect(
+                palette.surfaceAlt,
+                prefs.isDebugMode() ? palette.danger : palette.border,
+                ui.dp(1),
+                ui.dp(12)));
+
+        TextView debugBoxTitle = new TextView(host);
+        debugBoxTitle.setText("Debug");
+        debugBoxTitle.setTextSize(14);
+        debugBoxTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        debugBoxTitle.setTextColor(prefs.isDebugMode() ? palette.danger : palette.textPrimary);
+        debugBox.addView(debugBoxTitle);
+
         CheckBox debugCb = new CheckBox(host);
         debugCb.setText("Modalità Debug (banner DEBUG + scheda Debug)");
         debugCb.setTextColor(palette.textPrimary);
@@ -360,11 +377,32 @@ public class SettingsTabController {
             ui.toast(isChecked ? "Modalità Debug attivata" : "Modalità Debug disattivata");
             host.onDebugModeChanged(isChecked);
         });
-        body.addView(debugCb);
+        LinearLayout.LayoutParams debugCbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        debugCbLp.topMargin = ui.dp(6);
+        debugBox.addView(debugCb, debugCbLp);
 
         TextView debugHint = ui.sectionSubtitle(
-                "Mostra il nastro rosso DEBUG in alto a destra e sblocca la scheda dedicata con JSON grezzi, log live e azioni forzate.");
-        body.addView(debugHint);
+                "Mostra il nastro rosso DEBUG in alto a destra e sblocca la scheda dedicata con JSON grezzi, log live, azioni forzate e test.");
+        debugBox.addView(debugHint);
+        body.addView(debugBox);
+
+        // Riquadro 2: File di log sul telefono
+        LinearLayout logBox = new LinearLayout(host);
+        logBox.setOrientation(LinearLayout.VERTICAL);
+        logBox.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+        logBox.setBackground(ThemePalette.roundedRect(
+                palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(12)));
+        LinearLayout.LayoutParams logBoxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        logBoxLp.topMargin = ui.dp(12);
+
+        TextView logBoxTitle = new TextView(host);
+        logBoxTitle.setText("File di log");
+        logBoxTitle.setTextSize(14);
+        logBoxTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        logBoxTitle.setTextColor(palette.textPrimary);
+        logBox.addView(logBoxTitle);
 
         CheckBox logCb = new CheckBox(host);
         logCb.setText("Salva file di log sul telefono");
@@ -382,13 +420,13 @@ public class SettingsTabController {
         });
         LinearLayout.LayoutParams logCbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        logCbLp.topMargin = ui.dp(12);
-        body.addView(logCb, logCbLp);
+        logCbLp.topMargin = ui.dp(6);
+        logBox.addView(logCb, logCbLp);
 
         String logSize = String.format(Locale.ITALY, "%.1f KB", AppLogger.getLogSizeBytes() / 1024.0);
         TextView logInfoTv = ui.sectionSubtitle(
                 "Dimensione log: " + logSize + "\nPercorso: " + AppLogger.getLogFilePath());
-        body.addView(logInfoTv);
+        logBox.addView(logInfoTv);
 
         LinearLayout logBtnRow = new LinearLayout(host);
         logBtnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -409,7 +447,7 @@ public class SettingsTabController {
         exportLogBtn.setOnClickListener(v -> launchExportLogPicker());
 
         ui.addTwoButtons(logBtnRow, viewLogBtn, exportLogBtn);
-        body.addView(logBtnRow, lbrLp);
+        logBox.addView(logBtnRow, lbrLp);
 
         Button clearLogBtn = ui.createSecondaryButton("Svuota file di log");
         clearLogBtn.setTextColor(palette.danger);
@@ -417,9 +455,11 @@ public class SettingsTabController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clLp.topMargin = ui.dp(8);
         clearLogBtn.setOnClickListener(v -> confirmClearLogs());
-        body.addView(clearLogBtn, clLp);
+        logBox.addView(clearLogBtn, clLp);
 
-        // Sotto-sezione a scomparsa "Cheats" (chiusa di default)
+        body.addView(logBox, logBoxLp);
+
+        // Riquadro 3: Sotto-sezione a scomparsa "Cheats" (chiusa di default)
         body.addView(buildCheatsDropdownBox());
 
         advCard.addView(body);

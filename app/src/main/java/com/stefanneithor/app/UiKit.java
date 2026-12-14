@@ -274,13 +274,18 @@ public class UiKit {
         return row;
     }
 
-    /** Distribuisce equamente (peso 1:1) due pulsanti affiancati dentro una riga orizzontale. */
+    /**
+     * Distribuisce equamente (peso 1:1) due pulsanti affiancati dentro una riga orizzontale,
+     * disattivando l'allineamento per baseline e uniformando l'altezza anche se uno dei testi va su 2 righe.
+     */
     public void addTwoButtons(LinearLayout row, Button left, Button right) {
+        row.setBaselineAligned(false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         lp1.rightMargin = dp(6);
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         lp2.leftMargin = dp(6);
         row.addView(left, lp1);
         row.addView(right, lp2);
@@ -501,7 +506,7 @@ public class UiKit {
     }
 
     /** Mostra il dialog di inserimento per aggiungere un nuovo brand personalizzato e attivarlo subito. */
-    private void showAddBrandDialog(Runnable onBrandChanged) {
+    public void showAddBrandDialog(Runnable onBrandChanged) {
         PrefsManager prefs = host.getPrefs();
         LinearLayout box = createDialogContainer("Nuovo brand");
 
@@ -546,7 +551,7 @@ public class UiKit {
     }
 
     /** Chiede conferma prima di rimuovere un brand personalizzato dalla lista. */
-    private void confirmRemoveCustomBrand(String brand, Runnable onBrandChanged) {
+    public void confirmRemoveCustomBrand(String brand, Runnable onBrandChanged) {
         PrefsManager prefs = host.getPrefs();
         LinearLayout box = createDialogContainer("Rimuovi brand");
 

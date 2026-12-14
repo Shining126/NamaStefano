@@ -21,6 +21,7 @@ captures/
 *.apk
 *.ap_
 *.aab
+export-apk/
 
 # Logs & OS files
 *.log

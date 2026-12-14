@@ -29,16 +29,21 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.List;
+
 /**
- * Controller del flusso di primo accesso (Onboarding) in stile Google Pixel Setup.
+ * Controller del flusso di primo accesso (Onboarding) in stile **Google Pixel / Material 3 Expressive**.
  * <p>
- * Si articola in due fasi:
+ * Si articola in tre schermate/fasi:
  * <ol>
- *   <li><b>Animazione introduttiva 3D + Benvenuto</b>: apparizione del logo, inclinazione 3D
- *       con estrusione finta su 2 livelli, zoom "tuffo" dentro il diamante blu e schermata
- *       di benvenuto con forme organiche animate ({@link PixelShapesView});</li>
- *   <li><b>Wizard a 3 step</b>: selezione Brand (step 0), Tema/Colore con anteprima live (step 1)
- *       e inserimento opzionale della Gemini API Key (step 2).</li>
+ *   <li><b>Animazione introduttiva 3D</b>: apparizione del logo, inclinazione prospettica 3D
+ *       con estrusione su 2 livelli e zoom "tuffo" dentro il diamante blu zaffiro;</li>
+ *   <li><b>Schermata di Benvenuto</b>: sfondo blu gradiente con forme organiche animate ({@link PixelShapesView})
+ *       e pulsante pill a tutta larghezza — raggiungibile anche direttamente dal tasto Indietro di Step 0
+ *       senza ripetere l'animazione 3D;</li>
+ *   <li><b>Wizard a 3 step in stile Pixel Expressive</b>: barra superiore con pulsante circolare Indietro
+ *       e icona centrata, grande titolo espressivo, forma centrale animata Material You e pulsanti pill
+ *       a tutta larghezza (pieni e outlined) per Brand, Tema e Gemini API Key.</li>
  * </ol>
  */
 public class OnboardingController {
@@ -58,10 +63,22 @@ public class OnboardingController {
     // ==================== FASE 1: ANIMAZIONE 3D + WELCOME STILE PIXEL ====================
 
     /**
-     * Avvia la sequenza animata introduttiva in 4 fasi (apparizione, tilt 3D, tuffo nel diamante,
-     * comparsa della schermata Benvenuto con forme animate e pulsante "Avanti").
+     * Avvia la sequenza animata introduttiva completa in 4 fasi (apparizione, tilt 3D, tuffo nel diamante,
+     * comparsa della schermata Benvenuto con forme animate e pulsante "Inizia").
      */
     public void showOnboardingAnimation() {
+        showOnboardingAnimation(false);
+    }
+
+    /**
+     * Riproduce esclusivamente l'animazione 3D di avvio (usata da {@code Wizard_INIT} in Debug Mode):
+     * al termine del tuffo nel diamante blu rientra direttamente nell'app senza aprire Benvenuto o Wizard.
+     */
+    public void showAnimationOnly() {
+        showOnboardingAnimation(true);
+    }
+
+    private void showOnboardingAnimation(boolean animationOnly) {
         cancelSplashAnim();
         UiKit ui = host.ui();
         float density = host.getResources().getDisplayMetrics().density;
@@ -130,108 +147,17 @@ public class OnboardingController {
 
         // Overlay blu gradiente che riempie lo schermo quando entriamo nel diamante blu
         View blueFill = new View(host);
-        GradientDrawable blueGrad = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{PIXEL_BLUE_TOP, PIXEL_BLUE_MID, PIXEL_BLUE_BOTTOM}
-        );
-        blueFill.setBackground(blueGrad);
+        blueFill.setBackground(createWelcomeGradient());
         blueFill.setAlpha(0f);
         root.addView(blueFill, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Schermata di Benvenuto stile Google Pixel (forme animate + Benvenuto + Avanti)
-        FrameLayout welcomeLayer = new FrameLayout(host);
+        // Schermata di Benvenuto stile Google Pixel (nascosta fino al termine del tuffo 3D)
+        final PixelShapesView[] shapesHeroRef = new PixelShapesView[1];
+        final LinearLayout[] welcomeContentRef = new LinearLayout[1];
+        FrameLayout welcomeLayer = buildWelcomeLayer(shapesHeroRef, welcomeContentRef);
         welcomeLayer.setVisibility(View.INVISIBLE);
         welcomeLayer.setAlpha(0f);
-
-        PixelShapesView shapesHero = PixelShapesView.createWelcomeHero(host);
-        welcomeLayer.addView(shapesHero, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        LinearLayout welcomeContent = new LinearLayout(host);
-        welcomeContent.setOrientation(LinearLayout.VERTICAL);
-        applyEdgePaddingForWelcome(welcomeContent);
-
-        // Spazio superiore + badge compatto dell'app
-        LinearLayout topArea = new LinearLayout(host);
-        topArea.setOrientation(LinearLayout.VERTICAL);
-        topArea.setGravity(Gravity.CENTER_HORIZONTAL);
-        topArea.setPadding(ui.dp(28), ui.dp(28), ui.dp(28), 0);
-
-        TextView appPill = new TextView(host);
-        appPill.setText("DIAMOND STOCK IA");
-        appPill.setTextSize(11);
-        appPill.setTypeface(Typeface.DEFAULT_BOLD);
-        appPill.setLetterSpacing(0.14f);
-        appPill.setTextColor(Color.WHITE);
-        appPill.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6));
-        appPill.setBackground(ThemePalette.roundedRect(
-                Color.parseColor("#33FFFFFF"), Color.parseColor("#55FFFFFF"), ui.dp(1), ui.dp(20)));
-        topArea.addView(appPill);
-        welcomeContent.addView(topArea);
-
-        // Hero centrale stile Pixel: logo + grande "Benvenuto"
-        LinearLayout centerHero = new LinearLayout(host);
-        centerHero.setOrientation(LinearLayout.VERTICAL);
-        centerHero.setGravity(Gravity.CENTER);
-        centerHero.setPadding(ui.dp(32), ui.dp(16), ui.dp(32), ui.dp(16));
-
-        ImageView heroLogo = new ImageView(host);
-        heroLogo.setImageResource(R.drawable.ic_launcher_foreground);
-        heroLogo.setBackground(ThemePalette.roundedRect(Color.WHITE, 0, 0, ui.dp(28)));
-        heroLogo.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
-        heroLogo.setElevation(ui.dp(8));
-        centerHero.addView(heroLogo, new LinearLayout.LayoutParams(ui.dp(88), ui.dp(88)));
-
-        TextView welcomeTitle = new TextView(host);
-        welcomeTitle.setText("Benvenuto");
-        welcomeTitle.setTextSize(40);
-        welcomeTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        welcomeTitle.setTextColor(Color.WHITE);
-        welcomeTitle.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams wtLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wtLp.topMargin = ui.dp(24);
-        centerHero.addView(welcomeTitle, wtLp);
-
-        TextView welcomeSub = new TextView(host);
-        welcomeSub.setText("Configuriamo brand, tema e intelligenza\nartificiale in pochi istanti");
-        welcomeSub.setTextSize(15);
-        welcomeSub.setLineSpacing(ui.dp(3), 1f);
-        welcomeSub.setTextColor(Color.parseColor("#DBEAFE"));
-        welcomeSub.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams wsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wsLp.topMargin = ui.dp(10);
-        centerHero.addView(welcomeSub, wsLp);
-
-        welcomeContent.addView(centerHero, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        // Barra inferiore stile Pixel Setup: pulsante pill "Avanti" in basso
-        LinearLayout bottomBar = new LinearLayout(host);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER);
-        bottomBar.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), ui.dp(26));
-
-        Button nextBtn = new Button(host);
-        nextBtn.setText("Avanti");
-        nextBtn.setAllCaps(false);
-        nextBtn.setTextSize(16);
-        nextBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        nextBtn.setTextColor(PIXEL_BLUE_TOP);
-        nextBtn.setElevation(ui.dp(4));
-        nextBtn.setPadding(ui.dp(48), ui.dp(15), ui.dp(48), ui.dp(15));
-        nextBtn.setBackground(ThemePalette.roundedRect(Color.WHITE, 0, 0, ui.dp(30)));
-        nextBtn.setOnClickListener(v -> showOnboardingStep(0, 1));
-        bottomBar.addView(nextBtn);
-
-        welcomeContent.addView(bottomBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        welcomeLayer.addView(welcomeContent, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
         root.addView(welcomeLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -242,7 +168,7 @@ public class OnboardingController {
 
         host.setContentView(root);
         host.applySystemBarsCustom(Color.BLACK, Color.BLACK, false);
-        welcomeContent.requestApplyInsets();
+        welcomeContentRef[0].requestApplyInsets();
 
         diveCamera.post(() -> {
             // Pivot calibrato sul diamante destro blu dopo l'inclinazione 3D: nessuno scatto nello zoom
@@ -304,29 +230,190 @@ public class OnboardingController {
             AnimatorSet divePhase = new AnimatorSet();
             divePhase.playTogether(diveScaleX, diveScaleY, diveRotY, diveRotX, diveRotZ, blueFade);
 
-            // 4) Ingresso schermata Benvenuto stile Pixel con forme animate
-            welcomeContent.setTranslationY(ui.dp(28));
-            ObjectAnimator welcomeAlpha = ObjectAnimator.ofFloat(welcomeLayer, "alpha", 0f, 1f);
-            ObjectAnimator contentSlide = ObjectAnimator.ofFloat(welcomeContent, "translationY", ui.dp(28), 0f);
-            welcomeAlpha.setDuration(460);
-            contentSlide.setDuration(520);
-            contentSlide.setInterpolator(new DecelerateInterpolator());
-
-            AnimatorSet welcomePhase = new AnimatorSet();
-            welcomePhase.playTogether(welcomeAlpha, contentSlide);
-            welcomePhase.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationStart(Animator animation) {
-                    host.applySystemBarsCustom(PIXEL_BLUE_TOP, PIXEL_BLUE_BOTTOM, false);
-                    welcomeLayer.setVisibility(View.VISIBLE);
-                    shapesHero.restartEntrance();
-                }
-            });
-
+            // 4) Esito finale: in modalità solo animazione (Wizard_INIT) rientra subito nell'app,
+            //    altrimenti mostra la schermata di Benvenuto che conduce al wizard di configurazione
             runningSplashAnim = new AnimatorSet();
-            runningSplashAnim.playSequentially(appearPhase, tilt3DPhase, divePhase, welcomePhase);
+            if (animationOnly) {
+                ObjectAnimator endHold = ObjectAnimator.ofFloat(blueFill, "alpha", 1f, 1f);
+                endHold.setDuration(260);
+                endHold.addListener(new AnimatorListenerAdapter() {
+                    private boolean canceled = false;
+
+                    @Override
+                    public void onAnimationCancel(Animator animation) {
+                        canceled = true;
+                    }
+
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (!canceled) {
+                            host.rebuildFullUi();
+                        }
+                    }
+                });
+                runningSplashAnim.playSequentially(appearPhase, tilt3DPhase, divePhase, endHold);
+            } else {
+                welcomeContentRef[0].setTranslationY(ui.dp(28));
+                ObjectAnimator welcomeAlpha = ObjectAnimator.ofFloat(welcomeLayer, "alpha", 0f, 1f);
+                ObjectAnimator contentSlide = ObjectAnimator.ofFloat(welcomeContentRef[0], "translationY", ui.dp(28), 0f);
+                welcomeAlpha.setDuration(460);
+                contentSlide.setDuration(520);
+                contentSlide.setInterpolator(new DecelerateInterpolator());
+
+                AnimatorSet welcomePhase = new AnimatorSet();
+                welcomePhase.playTogether(welcomeAlpha, contentSlide);
+                welcomePhase.addListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationStart(Animator animation) {
+                        host.applySystemBarsCustom(PIXEL_BLUE_TOP, PIXEL_BLUE_BOTTOM, false);
+                        welcomeLayer.setVisibility(View.VISIBLE);
+                        shapesHeroRef[0].restartEntrance();
+                    }
+                });
+                runningSplashAnim.playSequentially(appearPhase, tilt3DPhase, divePhase, welcomePhase);
+            }
             runningSplashAnim.start();
         });
+    }
+
+    /**
+     * Mostra direttamente la schermata di Benvenuto senza rieseguire l'animazione 3D del logo
+     * (usata quando l'utente preme "Indietro" dal primo step del wizard).
+     */
+    public void showWelcomeScreenDirectly() {
+        cancelSplashAnim();
+        UiKit ui = host.ui();
+
+        FrameLayout root = new FrameLayout(host);
+        root.setBackground(createWelcomeGradient());
+
+        final PixelShapesView[] shapesHeroRef = new PixelShapesView[1];
+        final LinearLayout[] welcomeContentRef = new LinearLayout[1];
+        FrameLayout welcomeLayer = buildWelcomeLayer(shapesHeroRef, welcomeContentRef);
+        root.addView(welcomeLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        host.setContentView(root);
+        host.applySystemBarsCustom(PIXEL_BLUE_TOP, PIXEL_BLUE_BOTTOM, false);
+        welcomeContentRef[0].requestApplyInsets();
+        shapesHeroRef[0].restartEntrance();
+
+        // Leggera transizione di rientro da sinistra coerente con l'azione "Indietro"
+        welcomeContentRef[0].setAlpha(0f);
+        welcomeContentRef[0].setTranslationX(-ui.dp(24));
+        welcomeContentRef[0].animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(260)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
+    /** Costruisce il gradiente blu verticale condiviso dallo splash e dalla schermata di Benvenuto. */
+    private GradientDrawable createWelcomeGradient() {
+        return new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{PIXEL_BLUE_TOP, PIXEL_BLUE_MID, PIXEL_BLUE_BOTTOM}
+        );
+    }
+
+    /** Costruisce il layer della schermata di Benvenuto (forme animate + hero + pulsante pill a tutta larghezza). */
+    private FrameLayout buildWelcomeLayer(PixelShapesView[] shapesHeroOut, LinearLayout[] contentOut) {
+        UiKit ui = host.ui();
+
+        FrameLayout welcomeLayer = new FrameLayout(host);
+
+        PixelShapesView shapesHero = PixelShapesView.createWelcomeHero(host);
+        shapesHeroOut[0] = shapesHero;
+        welcomeLayer.addView(shapesHero, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout welcomeContent = new LinearLayout(host);
+        welcomeContent.setOrientation(LinearLayout.VERTICAL);
+        applyEdgePaddingForWelcome(welcomeContent);
+        contentOut[0] = welcomeContent;
+
+        // Badge compatto in alto
+        LinearLayout topArea = new LinearLayout(host);
+        topArea.setOrientation(LinearLayout.VERTICAL);
+        topArea.setGravity(Gravity.CENTER_HORIZONTAL);
+        topArea.setPadding(ui.dp(28), ui.dp(28), ui.dp(28), 0);
+
+        TextView appPill = new TextView(host);
+        appPill.setText("DIAMOND STOCK IA");
+        appPill.setTextSize(11);
+        appPill.setTypeface(Typeface.DEFAULT_BOLD);
+        appPill.setLetterSpacing(0.14f);
+        appPill.setTextColor(Color.WHITE);
+        appPill.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6));
+        appPill.setBackground(ThemePalette.roundedRect(
+                Color.parseColor("#33FFFFFF"), Color.parseColor("#55FFFFFF"), ui.dp(1), ui.dp(20)));
+        topArea.addView(appPill);
+        welcomeContent.addView(topArea);
+
+        // Hero centrale stile Pixel: logo + grande "Benvenuto"
+        LinearLayout centerHero = new LinearLayout(host);
+        centerHero.setOrientation(LinearLayout.VERTICAL);
+        centerHero.setGravity(Gravity.CENTER);
+        centerHero.setPadding(ui.dp(32), ui.dp(16), ui.dp(32), ui.dp(16));
+
+        ImageView heroLogo = new ImageView(host);
+        heroLogo.setImageResource(R.drawable.ic_launcher_foreground);
+        heroLogo.setBackground(ThemePalette.roundedRect(Color.WHITE, 0, 0, ui.dp(28)));
+        heroLogo.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
+        heroLogo.setElevation(ui.dp(8));
+        centerHero.addView(heroLogo, new LinearLayout.LayoutParams(ui.dp(88), ui.dp(88)));
+
+        TextView welcomeTitle = new TextView(host);
+        welcomeTitle.setText("Benvenuto");
+        welcomeTitle.setTextSize(40);
+        welcomeTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        welcomeTitle.setTextColor(Color.WHITE);
+        welcomeTitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams wtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wtLp.topMargin = ui.dp(24);
+        centerHero.addView(welcomeTitle, wtLp);
+
+        TextView welcomeSub = new TextView(host);
+        welcomeSub.setText("Configuriamo brand, stile e intelligenza\nartificiale in pochi istanti");
+        welcomeSub.setTextSize(15);
+        welcomeSub.setLineSpacing(ui.dp(3), 1f);
+        welcomeSub.setTextColor(Color.parseColor("#DBEAFE"));
+        welcomeSub.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams wsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wsLp.topMargin = ui.dp(10);
+        centerHero.addView(welcomeSub, wsLp);
+
+        welcomeContent.addView(centerHero, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Pulsante pill a tutta larghezza in basso (stile Material 3 Expressive)
+        LinearLayout bottomBar = new LinearLayout(host);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), ui.dp(24));
+
+        Button startBtn = new Button(host);
+        startBtn.setText("Inizia");
+        startBtn.setAllCaps(false);
+        startBtn.setTextSize(15);
+        startBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        startBtn.setTextColor(PIXEL_BLUE_TOP);
+        startBtn.setElevation(ui.dp(4));
+        startBtn.setPadding(ui.dp(24), ui.dp(15), ui.dp(24), ui.dp(15));
+        startBtn.setBackground(ThemePalette.roundedRect(Color.WHITE, 0, 0, ui.dp(28)));
+        startBtn.setOnClickListener(v -> showOnboardingStep(0, 1));
+        bottomBar.addView(startBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        welcomeContent.addView(bottomBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        welcomeLayer.addView(welcomeContent, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        return welcomeLayer;
     }
 
     /** Applica il padding verticale pari agli inset di status bar e navigation bar sulla schermata welcome. */
@@ -354,7 +441,7 @@ public class OnboardingController {
         }
     }
 
-    // ==================== FASE 2: WIZARD IN STILE PIXEL SETUP ====================
+    // ==================== FASE 2: WIZARD IN STILE PIXEL EXPRESSIVE ====================
 
     /** Mostra lo step indicato del wizard senza animazione laterale. */
     public void showOnboardingStep(int step) {
@@ -362,9 +449,11 @@ public class OnboardingController {
     }
 
     /**
-     * Renderizza uno dei 3 passaggi del wizard (0 = Brand, 1 = Tema, 2 = Gemini API Key).
+     * Renderizza uno dei 3 passaggi del wizard in stile Google Pixel Material 3 Expressive:
+     * barra superiore con freccia circolare Indietro e icona centrata, grande titolo a sinistra,
+     * forma organica animata al centro e pulsanti pill a tutta larghezza in basso.
      *
-     * @param step       indice dello step (0..2).
+     * @param step       indice dello step (0 = Brand, 1 = Stile/Tema, 2 = Gemini AI).
      * @param animateDir direzione transizione orizzontale (+1 avanti, -1 indietro, 0 nessuna animazione).
      */
     private void showOnboardingStep(int step, int animateDir) {
@@ -379,111 +468,177 @@ public class OnboardingController {
         shell.setBackgroundColor(palette.bg);
         host.applyInsetsWithKeyboard(shell, null, null);
 
-        // Barra progresso a 3 pillole stile Pixel
-        LinearLayout progressRow = new LinearLayout(host);
-        progressRow.setOrientation(LinearLayout.HORIZONTAL);
-        progressRow.setPadding(ui.dp(22), ui.dp(16), ui.dp(22), ui.dp(8));
-
-        for (int i = 0; i < 3; i++) {
-            View pill = new View(host);
-            boolean active = (i == step);
-            boolean completed = (i < step);
-            int pillColor = (active || completed) ? palette.accent : palette.border;
-            pill.setBackground(ThemePalette.roundedRect(pillColor, 0, 0, ui.dp(4)));
-            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                    0, ui.dp(5), active ? 1.8f : 1f);
-            if (i < 2) pLp.rightMargin = ui.dp(6);
-            progressRow.addView(pill, pLp);
-        }
-        shell.addView(progressRow);
-
-        // Contenitore principale scrollabile (animato in entrata tra gli step)
-        ScrollView scroll = new ScrollView(host);
-        scroll.setFillViewport(true);
-
-        LinearLayout pageBody = new LinearLayout(host);
-        pageBody.setOrientation(LinearLayout.VERTICAL);
-        pageBody.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(24));
-
-        // Intestazione espressiva stile Pixel: forma Material You animata + titolo grande
         int[] stepIcons = {
                 R.drawable.ic_stock,
                 R.drawable.ic_settings,
                 R.drawable.ic_ai
         };
         String[] titles = {
-                "Scegli il tuo brand",
-                "Scegli lo stile",
-                "Collega Gemini AI"
+                "Scegli il tuo\nbrand",
+                "Scegli lo stile\ndell'app",
+                "Collega\nGemini AI"
         };
         String[] subtitles = {
-                "Seleziona uno dei 4 brand principali oppure aggiungine uno tuo. Potrai cambiarlo quando vuoi.",
-                "Prova i temi chiari, scuri o i 30 colori personalizzati con anteprima dal vivo.",
-                "Inserisci la tua API Key per scansionare PDF e foto. Se preferisci puoi saltare e farlo più tardi."
+                "Usato come contesto nell'analisi AI dei fogli giacenza. Potrai cambiarlo quando vuoi.",
+                "Prova i temi scuri, chiari o i 30 colori personalizzati con anteprima dal vivo.",
+                "Inserisci la tua API Key per analizzare foto e tabulati. Salvata solo sul telefono."
         };
 
-        FrameLayout badgeContainer = new FrameLayout(host);
-        int softAccentBg = Color.argb(
-                palette.isLight ? 42 : 56,
-                Color.red(palette.accent),
-                Color.green(palette.accent),
-                Color.blue(palette.accent));
-        PixelShapesView animatedBadge = PixelShapesView.createStepBadge(host, softAccentBg);
-        badgeContainer.addView(animatedBadge, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 1) Barra superiore stile Pixel: pulsante circolare "←" a sinistra, icona step centrata, contatore a destra
+        FrameLayout topBar = new FrameLayout(host);
+        topBar.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(6));
 
-        ImageView stepIconIv = new ImageView(host);
-        stepIconIv.setImageResource(stepIcons[step]);
-        stepIconIv.setColorFilter(palette.accent);
-        FrameLayout.LayoutParams icLp = new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26));
-        icLp.gravity = Gravity.CENTER;
-        badgeContainer.addView(stepIconIv, icLp);
+        TextView backCircle = new TextView(host);
+        backCircle.setText("←");
+        backCircle.setTextSize(19);
+        backCircle.setTypeface(Typeface.DEFAULT_BOLD);
+        backCircle.setTextColor(palette.textPrimary);
+        backCircle.setGravity(Gravity.CENTER);
+        backCircle.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(22)));
+        backCircle.setOnClickListener(v -> {
+            // Da Step 0 torna direttamente alla schermata di Benvenuto senza rieseguire l'animazione 3D
+            if (step == 0) showWelcomeScreenDirectly();
+            else showOnboardingStep(step - 1, -1);
+        });
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(ui.dp(42), ui.dp(42));
+        backLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        topBar.addView(backCircle, backLp);
 
-        pageBody.addView(badgeContainer, new LinearLayout.LayoutParams(ui.dp(60), ui.dp(60)));
+        ImageView topIcon = new ImageView(host);
+        topIcon.setImageResource(stepIcons[step]);
+        topIcon.setColorFilter(softTonalColor(palette.accent, palette.isLight));
+        FrameLayout.LayoutParams topIconLp = new FrameLayout.LayoutParams(ui.dp(28), ui.dp(28));
+        topIconLp.gravity = Gravity.CENTER;
+        topBar.addView(topIcon, topIconLp);
+
+        TextView stepCountPill = new TextView(host);
+        stepCountPill.setText((step + 1) + " / 3");
+        stepCountPill.setTextSize(12);
+        stepCountPill.setTypeface(Typeface.DEFAULT_BOLD);
+        stepCountPill.setTextColor(palette.textSecondary);
+        stepCountPill.setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5));
+        stepCountPill.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(14)));
+        FrameLayout.LayoutParams scLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        topBar.addView(stepCountPill, scLp);
+
+        shell.addView(topBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 2) Area centrale scrollabile (titolo espressivo + forma animata centrale + controlli dello step)
+        ScrollView scroll = new ScrollView(host);
+        scroll.setFillViewport(true);
+
+        LinearLayout pageBody = new LinearLayout(host);
+        pageBody.setOrientation(LinearLayout.VERTICAL);
+        pageBody.setPadding(ui.dp(24), ui.dp(10), ui.dp(24), ui.dp(16));
 
         TextView titleTv = new TextView(host);
         titleTv.setText(titles[step]);
-        titleTv.setTextSize(28);
+        titleTv.setTextSize(32);
+        titleTv.setLineSpacing(ui.dp(2), 1f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setTextColor(palette.textPrimary);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tLp.topMargin = ui.dp(14);
-        pageBody.addView(titleTv, tLp);
+        pageBody.addView(titleTv);
 
         TextView subTv = new TextView(host);
         subTv.setText(subtitles[step]);
         subTv.setTextSize(14);
         subTv.setLineSpacing(ui.dp(2), 1f);
         subTv.setTextColor(palette.textSecondary);
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sLp.topMargin = ui.dp(6);
-        sLp.bottomMargin = ui.dp(18);
-        pageBody.addView(subTv, sLp);
+        subLp.topMargin = ui.dp(8);
+        pageBody.addView(subTv, subLp);
 
         final EditText[] apiKeyRef = new EditText[1];
+        int heroShapeColor = softTonalColor(palette.accent, palette.isLight);
+        int heroShapeFg = ThemePalette.contrastTextFor(heroShapeColor);
 
         if (step == 0) {
-            LinearLayout card = ui.createCard();
-            ui.populateBrandSelectorCard(card, () -> showOnboardingStep(0, 0));
-            pageBody.addView(card);
+            // Forma centrale grande stile Pixel con nome del brand attivo al centro
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(152), heroShapeColor);
+            TextView activeBrandTv = new TextView(host);
+            activeBrandTv.setText(prefs.getBrand());
+            activeBrandTv.setTextSize(19);
+            activeBrandTv.setTypeface(Typeface.DEFAULT_BOLD);
+            activeBrandTv.setTextColor(heroShapeFg);
+            activeBrandTv.setGravity(Gravity.CENTER);
+            activeBrandTv.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+            FrameLayout.LayoutParams abLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            abLp.gravity = Gravity.CENTER;
+            heroWrap.addView(activeBrandTv, abLp);
+
+            LinearLayout heroCenter = new LinearLayout(host);
+            heroCenter.setGravity(Gravity.CENTER);
+            heroCenter.setPadding(0, ui.dp(16), 0, ui.dp(16));
+            heroCenter.addView(heroWrap);
+            pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            // Pillole brand borderless in stile Pixel
+            populatePixelBrandPills(pageBody, () -> showOnboardingStep(0, 0));
         } else if (step == 1) {
-            LinearLayout card = ui.createCard();
-            ui.populateThemeSelectorCard(card, () -> showOnboardingStep(1, 0));
-            pageBody.addView(card);
+            // Anteprima compatta della forma animata con i colori live del tema selezionato
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(92), heroShapeColor);
+            ImageView themeIc = new ImageView(host);
+            themeIc.setImageResource(R.drawable.ic_settings);
+            themeIc.setColorFilter(heroShapeFg);
+            FrameLayout.LayoutParams tiLp = new FrameLayout.LayoutParams(ui.dp(32), ui.dp(32));
+            tiLp.gravity = Gravity.CENTER;
+            heroWrap.addView(themeIc, tiLp);
+
+            LinearLayout heroCenter = new LinearLayout(host);
+            heroCenter.setGravity(Gravity.CENTER);
+            heroCenter.setPadding(0, ui.dp(14), 0, ui.dp(14));
+            heroCenter.addView(heroWrap);
+            pageBody.addView(heroCenter);
+
+            // Selettore temi + 30 colori in stile pill Material 3
+            populatePixelThemePills(pageBody, () -> showOnboardingStep(1, 0));
         } else {
-            LinearLayout card = ui.createCard();
-            card.addView(ui.sectionTitle("Gemini API Key (opzionale)"));
-            card.addView(ui.sectionSubtitle("Salvata esclusivamente in locale sul tuo telefono"));
+            // Forma centrale grande stile Pixel con icona AI al centro
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(144), heroShapeColor);
+            ImageView aiIc = new ImageView(host);
+            aiIc.setImageResource(R.drawable.ic_ai);
+            aiIc.setColorFilter(heroShapeFg);
+            FrameLayout.LayoutParams aiLp = new FrameLayout.LayoutParams(ui.dp(46), ui.dp(46));
+            aiLp.gravity = Gravity.CENTER;
+            heroWrap.addView(aiIc, aiLp);
+
+            LinearLayout heroCenter = new LinearLayout(host);
+            heroCenter.setGravity(Gravity.CENTER);
+            heroCenter.setPadding(0, ui.dp(18), 0, ui.dp(18));
+            heroCenter.addView(heroWrap);
+            pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            // Campo API Key stile pill arrotondato + link Google AI Studio
+            EditText apiInput = ui.createStyledEditText("Incolla qui la tua Gemini API Key...");
+            apiInput.setText(prefs.getApiKey());
+            apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            apiInput.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+            apiInput.setBackground(ThemePalette.roundedRect(
+                    palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
+            pageBody.addView(apiInput, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            apiKeyRef[0] = apiInput;
+
+            LinearLayout helperRow = new LinearLayout(host);
+            helperRow.setOrientation(LinearLayout.HORIZONTAL);
+            helperRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams hrLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hrLp.topMargin = ui.dp(10);
 
             TextView apiLink = new TextView(host);
-            apiLink.setText("Crea gratis la tua API Key su Google AI Studio ↗");
+            apiLink.setText("Crea gratis su Google AI Studio ↗");
             apiLink.setTextSize(13);
             apiLink.setTypeface(Typeface.DEFAULT_BOLD);
             apiLink.setTextColor(palette.accent);
             apiLink.setPaintFlags(apiLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-            apiLink.setPadding(0, ui.dp(10), 0, ui.dp(6));
             apiLink.setOnClickListener(v -> {
                 try {
                     host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MainActivity.AI_STUDIO_KEYS_URL)));
@@ -491,75 +646,46 @@ public class OnboardingController {
                     ui.toast("Nessun browser trovato per aprire il link.");
                 }
             });
-            card.addView(apiLink);
-
-            EditText apiInput = ui.createStyledEditText("Incolla la tua API Key Gemini...");
-            apiInput.setText(prefs.getApiKey());
-            apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            LinearLayout.LayoutParams inpLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            inpLp.topMargin = ui.dp(8);
-            card.addView(apiInput, inpLp);
-            apiKeyRef[0] = apiInput;
+            helperRow.addView(apiLink, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             final boolean[] visible = {false};
-            Button toggleVisBtn = ui.createSecondaryButton("Mostra chiave");
-            LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tvLp.topMargin = ui.dp(10);
-            toggleVisBtn.setOnClickListener(v -> {
+            TextView toggleVis = new TextView(host);
+            toggleVis.setText("Mostra");
+            toggleVis.setTextSize(13);
+            toggleVis.setTypeface(Typeface.DEFAULT_BOLD);
+            toggleVis.setTextColor(palette.textSecondary);
+            toggleVis.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
+            toggleVis.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(16)));
+            toggleVis.setOnClickListener(v -> {
                 visible[0] = !visible[0];
                 apiInput.setInputType(visible[0]
                         ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
                         : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
                 apiInput.setSelection(apiInput.getText().length());
-                toggleVisBtn.setText(visible[0] ? "Nascondi chiave" : "Mostra chiave");
+                toggleVis.setText(visible[0] ? "Nascondi" : "Mostra");
             });
-            card.addView(toggleVisBtn, tvLp);
-            pageBody.addView(card);
+            helperRow.addView(toggleVis);
+            pageBody.addView(helperRow, hrLp);
         }
 
         scroll.addView(pageBody);
         shell.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Barra inferiore stile Google Pixel Setup (Indietro a sinistra, Pill primario a destra)
-        LinearLayout footer = new LinearLayout(host);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.CENTER_VERTICAL);
-        footer.setBackgroundColor(palette.bg);
-        footer.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(18));
-
-        TextView backLink = new TextView(host);
-        backLink.setText("Indietro");
-        backLink.setTextSize(14);
-        backLink.setTypeface(Typeface.DEFAULT_BOLD);
-        backLink.setTextColor(palette.textSecondary);
-        backLink.setPadding(ui.dp(12), ui.dp(12), ui.dp(16), ui.dp(12));
-        backLink.setOnClickListener(v -> {
-            if (step == 0) showOnboardingAnimation();
-            else showOnboardingStep(step - 1, -1);
-        });
-        footer.addView(backLink);
-
-        View spacer = new View(host);
-        footer.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        // 3) Pila inferiore di pulsanti pill a tutta larghezza (stile configurazione Pixel)
+        LinearLayout bottomStack = new LinearLayout(host);
+        bottomStack.setOrientation(LinearLayout.VERTICAL);
+        bottomStack.setBackgroundColor(palette.bg);
+        bottomStack.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(20));
 
         if (step < 2) {
-            Button nextPill = createPixelPillPrimary("Avanti");
+            Button nextPill = createPixelFullPill("Avanti", true);
             nextPill.setOnClickListener(v -> showOnboardingStep(step + 1, 1));
-            footer.addView(nextPill);
+            bottomStack.addView(nextPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else {
-            TextView skipLink = new TextView(host);
-            skipLink.setText("Salta");
-            skipLink.setTextSize(14);
-            skipLink.setTypeface(Typeface.DEFAULT_BOLD);
-            skipLink.setTextColor(palette.accent);
-            skipLink.setPadding(ui.dp(12), ui.dp(12), ui.dp(16), ui.dp(12));
-            skipLink.setOnClickListener(v -> finishOnboarding());
-            footer.addView(skipLink);
-
-            Button finishPill = createPixelPillPrimary("Completa");
+            Button finishPill = createPixelFullPill("Completa configurazione", true);
             finishPill.setOnClickListener(v -> {
                 if (apiKeyRef[0] != null) {
                     String entered = apiKeyRef[0].getText().toString().trim();
@@ -569,10 +695,18 @@ public class OnboardingController {
                 }
                 finishOnboarding();
             });
-            footer.addView(finishPill);
+            bottomStack.addView(finishPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            Button skipPill = createPixelFullPill("Configura più tardi", false);
+            LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            skLp.topMargin = ui.dp(10);
+            skipPill.setOnClickListener(v -> finishOnboarding());
+            bottomStack.addView(skipPill, skLp);
         }
 
-        shell.addView(footer, new LinearLayout.LayoutParams(
+        shell.addView(bottomStack, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         host.setContentView(shell);
@@ -587,25 +721,245 @@ public class OnboardingController {
             pageBody.animate()
                     .alpha(1f)
                     .translationX(0f)
-                    .setDuration(280)
+                    .setDuration(260)
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         }
     }
 
-    /** Crea il pulsante a pillola arrotondata usato nella barra inferiore del wizard. */
-    private Button createPixelPillPrimary(String text) {
+    /** Crea il contenitore della grande forma organica animata in stile Pixel Expressive. */
+    private FrameLayout createExpressiveHero(int sizePx, int shapeColor) {
+        FrameLayout wrap = new FrameLayout(host);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(sizePx, sizePx));
+        PixelShapesView shape = PixelShapesView.createStepBadge(host, shapeColor);
+        wrap.addView(shape, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return wrap;
+    }
+
+    /** Popola la griglia di pillole brand (senza card) + pulsante outlined per aggiungere un brand custom. */
+    private void populatePixelBrandPills(LinearLayout parent, Runnable onChanged) {
+        PrefsManager prefs = host.getPrefs();
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        List<String> allBrands = prefs.getAllBrands();
+        String currentBrand = prefs.getBrand();
+
+        for (int i = 0; i < allBrands.size(); i += 2) {
+            LinearLayout row = new LinearLayout(host);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = ui.dp(8);
+
+            for (int j = 0; j < 2; j++) {
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (j == 0) cLp.rightMargin = ui.dp(5);
+                else cLp.leftMargin = ui.dp(5);
+
+                if (i + j < allBrands.size()) {
+                    final String brand = allBrands.get(i + j);
+                    boolean selected = brand.equalsIgnoreCase(currentBrand);
+                    boolean isCustom = !prefs.isDefaultBrand(brand);
+
+                    LinearLayout pill = new LinearLayout(host);
+                    pill.setOrientation(LinearLayout.HORIZONTAL);
+                    pill.setGravity(Gravity.CENTER);
+                    pill.setBackground(ThemePalette.roundedRect(
+                            selected ? palette.accent : palette.surfaceAlt,
+                            0, 0, ui.dp(26)));
+
+                    TextView tv = new TextView(host);
+                    tv.setText(selected ? ("✓  " + brand) : brand);
+                    tv.setGravity(Gravity.CENTER);
+                    tv.setTextSize(14);
+                    tv.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    tv.setTextColor(selected ? palette.accentText : palette.textPrimary);
+                    tv.setPadding(ui.dp(14), ui.dp(13), isCustom ? ui.dp(4) : ui.dp(14), ui.dp(13));
+                    tv.setOnClickListener(v -> {
+                        prefs.setBrand(brand);
+                        host.updateBrandBadge(brand);
+                        onChanged.run();
+                    });
+                    pill.addView(tv, new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    if (isCustom) {
+                        TextView del = new TextView(host);
+                        del.setText("✕");
+                        del.setTextSize(12);
+                        del.setTypeface(Typeface.DEFAULT_BOLD);
+                        del.setTextColor(selected ? palette.accentText : palette.danger);
+                        del.setPadding(ui.dp(8), ui.dp(13), ui.dp(14), ui.dp(13));
+                        del.setOnClickListener(v -> ui.confirmRemoveCustomBrand(brand, onChanged));
+                        pill.addView(del);
+                    }
+
+                    row.addView(pill, cLp);
+                } else {
+                    row.addView(new View(host), cLp);
+                }
+            }
+            parent.addView(row, rLp);
+        }
+
+        Button addCustomPill = createPixelFullPill("+ Aggiungi brand personalizzato", false);
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addLp.topMargin = ui.dp(12);
+        addCustomPill.setOnClickListener(v -> ui.showAddBrandDialog(onChanged));
+        parent.addView(addCustomPill, addLp);
+    }
+
+    /** Popola la griglia di pillole tema stile Pixel + eventuale selettore 30 colori circolari. */
+    private void populatePixelThemePills(LinearLayout parent, Runnable onChanged) {
+        PrefsManager prefs = host.getPrefs();
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        String[][] themes = {
+                {PrefsManager.THEME_DARK, "Dark Mode"},
+                {PrefsManager.THEME_LIGHT, "Light Mode"},
+                {PrefsManager.THEME_AUTO, "Auto (Sistema)"},
+                {PrefsManager.THEME_PURPLE, "Purple Mode"},
+                {PrefsManager.THEME_ORANGE, "Orange Mode"},
+                {PrefsManager.THEME_CELESTIAL, "Celestial Mode"},
+                {PrefsManager.THEME_DARK_CUSTOM, "Dark + Colore"},
+                {PrefsManager.THEME_LIGHT_CUSTOM, "Light + Colore"}
+        };
+        String currentTheme = prefs.getTheme();
+
+        for (int i = 0; i < themes.length; i += 2) {
+            LinearLayout row = new LinearLayout(host);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = ui.dp(8);
+
+            for (int j = 0; j < 2 && (i + j) < themes.length; j++) {
+                final String key = themes[i + j][0];
+                final String label = themes[i + j][1];
+                boolean selected = key.equals(currentTheme);
+
+                TextView pill = new TextView(host);
+                pill.setText(selected ? ("✓ " + label) : label);
+                pill.setGravity(Gravity.CENTER);
+                pill.setTextSize(13);
+                pill.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                pill.setTextColor(selected ? palette.accentText : palette.textPrimary);
+                pill.setPadding(ui.dp(10), ui.dp(13), ui.dp(10), ui.dp(13));
+                pill.setBackground(ThemePalette.roundedRect(
+                        selected ? palette.accent : palette.surfaceAlt, 0, 0, ui.dp(24)));
+                pill.setOnClickListener(v -> {
+                    prefs.setTheme(key);
+                    onChanged.run();
+                });
+
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (j == 0) cLp.rightMargin = ui.dp(5);
+                else cLp.leftMargin = ui.dp(5);
+                row.addView(pill, cLp);
+            }
+            parent.addView(row, rLp);
+        }
+
+        // Griglia dei 30 colori circolari se attivo un tema personalizzato
+        if (PrefsManager.THEME_DARK_CUSTOM.equals(currentTheme)
+                || PrefsManager.THEME_LIGHT_CUSTOM.equals(currentTheme)) {
+            TextView colorLabel = new TextView(host);
+            colorLabel.setText("Colore personalizzato");
+            colorLabel.setTextSize(13);
+            colorLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            colorLabel.setTextColor(palette.textSecondary);
+            LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clLp.topMargin = ui.dp(16);
+            clLp.bottomMargin = ui.dp(4);
+            parent.addView(colorLabel, clLp);
+
+            String currentCustomColor = prefs.getCustomColor();
+            int colsPerRow = 6;
+            for (int i = 0; i < ThemePalette.CUSTOM_COLORS.length; i += colsPerRow) {
+                LinearLayout swatchRow = new LinearLayout(host);
+                swatchRow.setOrientation(LinearLayout.HORIZONTAL);
+                swatchRow.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                srLp.topMargin = ui.dp(8);
+
+                for (int j = 0; j < colsPerRow && (i + j) < ThemePalette.CUSTOM_COLORS.length; j++) {
+                    final String hex = ThemePalette.CUSTOM_COLORS[i + j];
+                    int swatchColor = Color.parseColor(hex);
+                    boolean isPicked = hex.equalsIgnoreCase(currentCustomColor);
+
+                    FrameLayout cell = new FrameLayout(host);
+                    cell.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1f));
+
+                    TextView dot = new TextView(host);
+                    dot.setGravity(Gravity.CENTER);
+                    dot.setTextSize(14);
+                    dot.setTypeface(Typeface.DEFAULT_BOLD);
+                    dot.setText(isPicked ? "✓" : "");
+                    dot.setTextColor(ThemePalette.contrastTextFor(swatchColor));
+                    dot.setBackground(ThemePalette.roundedRect(
+                            swatchColor,
+                            isPicked ? palette.textPrimary : Color.TRANSPARENT,
+                            isPicked ? ui.dp(2) : 0,
+                            ui.dp(18)));
+                    dot.setOnClickListener(v -> {
+                        prefs.setCustomColor(hex);
+                        onChanged.run();
+                    });
+
+                    FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(ui.dp(34), ui.dp(34));
+                    dotLp.gravity = Gravity.CENTER;
+                    cell.addView(dot, dotLp);
+                    swatchRow.addView(cell);
+                }
+                parent.addView(swatchRow, srLp);
+            }
+        }
+    }
+
+    /**
+     * Crea un pulsante pill a tutta larghezza stile Google Pixel Setup:
+     * pieno in colore accento ({@code filled = true}) oppure outlined trasparente con bordo ({@code filled = false}).
+     */
+    private Button createPixelFullPill(String text, boolean filled) {
         ThemePalette palette = host.getPalette();
         UiKit ui = host.ui();
         Button b = new Button(host);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(14);
+        b.setTextSize(15);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(palette.accentText);
-        b.setPadding(ui.dp(26), ui.dp(12), ui.dp(26), ui.dp(12));
-        b.setBackground(ThemePalette.roundedRect(palette.accent, 0, 0, ui.dp(24)));
+        b.setPadding(ui.dp(22), ui.dp(15), ui.dp(22), ui.dp(15));
+        if (filled) {
+            b.setTextColor(palette.accentText);
+            b.setBackground(ThemePalette.roundedRect(palette.accent, 0, 0, ui.dp(28)));
+        } else {
+            b.setTextColor(palette.textPrimary);
+            b.setBackground(ThemePalette.roundedRect(
+                    Color.TRANSPARENT, palette.border, ui.dp(1), ui.dp(28)));
+        }
         return b;
+    }
+
+    /** Ammorbidisce l'accento in un tono pastello Material You per la grande forma centrale. */
+    private int softTonalColor(int accent, boolean isLightTheme) {
+        float mix = isLightTheme ? 0.35f : 0.28f;
+        int target = isLightTheme ? Color.WHITE : Color.parseColor("#E2E8F0");
+        int r = Math.round(Color.red(accent) * (1f - mix) + Color.red(target) * mix);
+        int g = Math.round(Color.green(accent) * (1f - mix) + Color.green(target) * mix);
+        int b = Math.round(Color.blue(accent) * (1f - mix) + Color.blue(target) * mix);
+        return Color.rgb(r, g, b);
+    }
+
+    private int dp(int value) {
+        return host.ui().dp(value);
     }
 
     /** Segna l'onboarding come completato nelle preferenze e apre la schermata principale dell'app. */

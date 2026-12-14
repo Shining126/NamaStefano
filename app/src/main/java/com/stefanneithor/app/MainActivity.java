@@ -2,6 +2,7 @@ package com.stefanneithor.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -155,6 +156,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Gestisce rotazioni schermo e ridimensionamenti tablet/split-screen senza ricreare l'Activity:
+     * evita che i thread di rete in corso (es. analisi Gemini o download OTA) vengano interrotti
+     * con {@code InterruptedIOException} quando si ruota il dispositivo.
+     */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (rootLayout != null) {
+            applySystemBars();
+            rootLayout.requestApplyInsets();
+        }
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -162,7 +177,11 @@ public class MainActivity extends Activity {
             aiController.cleanup();
         }
         mainHandler.removeCallbacksAndMessages(null);
-        executor.shutdownNow();
+        if (isFinishing()) {
+            executor.shutdownNow();
+        } else {
+            executor.shutdown();
+        }
         if (db != null) {
             db.close();
         }
