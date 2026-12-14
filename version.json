@@ -1,7 +1,7 @@
 {
   "versionCode": 16,
   "versionName": "1.9.6",
-  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v1.9.6/app-debug.apk",
+  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v1.9.6/NamaStefano1.9.6.apk",
   "changelog": "• Semplificata la sezione AI: di default sono ora visibili solo le due opzioni fotografiche (Foto dalla galleria e Scatta) per un flusso più rapido e pulito.\n• Aggiunta la nuova sotto-sezione a scomparsa 'Cheats' dentro Impostazioni avanzate (chiusa di default) con l'interruttore per riabilitare il caricamento dei file PDF nella sezione AI.\n• L'opzione PDF torna visibile automaticamente anche quando la Modalità Debug è attiva.\n• Supporto alla nuova opzione Cheats anche nell'ispettore SharedPrefs (Debug) e nell'esportazione/importazione .conf.",
   "history": [
     {
