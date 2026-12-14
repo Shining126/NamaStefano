@@ -1,0 +1,579 @@
+package com.stefanneithor.app;
+
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+
+/**
+ * Libreria di fabbriche UI condivise per costruire l'intera interfaccia programmaticamente in Java
+ * (senza file XML di layout) applicando in modo uniforme la {@link ThemePalette} corrente.
+ * <p>
+ * Include card, pulsanti, campi input, dialog tematizzati, visualizzatori di testo grezzo
+ * e i selettori riutilizzabili di Tema e Brand (condivisi tra Onboarding e Impostazioni).
+ */
+public class UiKit {
+
+    private final MainActivity host;
+
+    public UiKit(MainActivity host) {
+        this.host = host;
+    }
+
+    /** Scorciatoia interna per accedere alla palette attiva di {@link MainActivity}. */
+    private ThemePalette p() {
+        return host.getPalette();
+    }
+
+    /** Converte {@code dp} in pixel usando la densità del display corrente. */
+    public int dp(int value) {
+        return ThemePalette.dp(host, value);
+    }
+
+    /** Mostra un breve messaggio {@link Toast} all'utente. */
+    public void toast(String msg) {
+        Toast.makeText(host, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    /** Copia un testo negli appunti di sistema e notifica l'utente con un Toast. */
+    public void copyToClipboard(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) host.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text != null ? text : ""));
+            toast("Copiato negli appunti");
+        }
+    }
+
+    /**
+     * Apre un dialog con area scrollabile in font monospaziato selezionabile e pulsante "Copia",
+     * usato per visualizzare log completi, JSON grezzi di Gemini/OTA, SharedPrefs e dump SQLite.
+     */
+    public void showRawTextDialog(String title, String content, String copyLabel) {
+        ThemePalette palette = p();
+        LinearLayout box = createDialogContainer(title);
+
+        ScrollView scroll = new ScrollView(host);
+        scroll.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, dp(1), dp(10)));
+
+        TextView tv = new TextView(host);
+        tv.setText(content != null ? content : "");
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextSize(11);
+        tv.setTextColor(palette.textPrimary);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+        scroll.addView(tv);
+
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360));
+        scLp.topMargin = dp(4);
+        box.addView(scroll, scLp);
+
+        AlertDialog dialog = showThemedDialog(box, true);
+
+        LinearLayout btnRow = createDialogButtonRow();
+        Button copyBtn = createSecondaryButton("Copia");
+        copyBtn.setOnClickListener(v -> copyToClipboard(copyLabel, content));
+
+        Button closeBtn = createPrimaryButton("Chiudi");
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+
+        addTwoButtons(btnRow, copyBtn, closeBtn);
+        box.addView(btnRow);
+    }
+
+    /** Crea una card verticale standard con sfondo {@code surface}, bordo e angoli arrotondati. */
+    public LinearLayout createCard() {
+        ThemePalette palette = p();
+        LinearLayout card = new LinearLayout(host);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, dp(1), dp(16)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(14);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    /** Crea un titolo di sezione in grassetto (16sp). */
+    public TextView sectionTitle(String text) {
+        TextView tv = new TextView(host);
+        tv.setText(text);
+        tv.setTextSize(16);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(p().textPrimary);
+        return tv;
+    }
+
+    /** Crea un testo descrittivo secondario (13sp) posizionato sotto il titolo di sezione. */
+    public TextView sectionSubtitle(String text) {
+        TextView tv = new TextView(host);
+        tv.setText(text);
+        tv.setTextSize(13);
+        tv.setTextColor(p().textSecondary);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(4);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    /** Crea una "chip" selezionabile (evidenziata con colore accento quando {@code selected} è true). */
+    public TextView createChipButton(String label, boolean selected) {
+        ThemePalette palette = p();
+        TextView tv = new TextView(host);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(13);
+        tv.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        tv.setPadding(dp(10), dp(11), dp(10), dp(11));
+        tv.setTextColor(selected ? palette.accentText : palette.textPrimary);
+        tv.setBackground(ThemePalette.roundedRect(
+                selected ? palette.accent : palette.surfaceAlt,
+                selected ? palette.accent : palette.border,
+                dp(1), dp(12)));
+        return tv;
+    }
+
+    /** Crea un {@link EditText} a riga singola stilizzato secondo la palette corrente. */
+    public EditText createStyledEditText(String hint) {
+        ThemePalette palette = p();
+        EditText et = new EditText(host);
+        et.setHint(hint);
+        et.setHintTextColor(palette.textSecondary);
+        et.setTextColor(palette.textPrimary);
+        et.setTextSize(14);
+        et.setSingleLine(true);
+        et.setPadding(dp(12), dp(10), dp(12), dp(10));
+        et.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, dp(1), dp(10)));
+        return et;
+    }
+
+    /** Aggiunge al contenitore una coppia etichetta + campo di testo e restituisce l'{@link EditText}. */
+    public EditText addLabeledField(LinearLayout parent, String label, String hint) {
+        TextView tv = new TextView(host);
+        tv.setText(label);
+        tv.setTextColor(p().textSecondary);
+        tv.setTextSize(12);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tvLp.topMargin = dp(10);
+        parent.addView(tv, tvLp);
+
+        EditText et = createStyledEditText(hint);
+        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        etLp.topMargin = dp(4);
+        parent.addView(et, etLp);
+        return et;
+    }
+
+    /** Pulsante principale (pieno con colore accento). */
+    public Button createPrimaryButton(String text) {
+        ThemePalette palette = p();
+        Button b = new Button(host);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(palette.accentText);
+        b.setPadding(dp(14), dp(11), dp(14), dp(11));
+        b.setBackground(ThemePalette.roundedRect(palette.accent, 0, 0, dp(10)));
+        return b;
+    }
+
+    /** Pulsante secondario (sfondo {@code surfaceAlt} con bordo). */
+    public Button createSecondaryButton(String text) {
+        ThemePalette palette = p();
+        Button b = new Button(host);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(palette.textPrimary);
+        b.setPadding(dp(14), dp(11), dp(14), dp(11));
+        b.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, dp(1), dp(10)));
+        return b;
+    }
+
+    /** Pulsante compatto per la barra contestuale di selezione multipla nella scheda Stock. */
+    public Button createCompactActionButton(String text, int bg, int fg) {
+        Button b = new Button(host);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(12);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(fg);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setPadding(dp(12), dp(7), dp(12), dp(7));
+        b.setBackground(ThemePalette.roundedRect(bg, 0, 0, dp(8)));
+        return b;
+    }
+
+    /** Crea il contenitore arrotondato con titolo usato come radice di tutti i dialog dell'app. */
+    public LinearLayout createDialogContainer(String title) {
+        ThemePalette palette = p();
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(18), dp(18), dp(18));
+        box.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, dp(1), dp(18)));
+
+        TextView titleTv = new TextView(host);
+        titleTv.setText(title);
+        titleTv.setTextSize(18);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextColor(palette.textPrimary);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        box.addView(titleTv, lp);
+        return box;
+    }
+
+    /**
+     * Mostra un {@link AlertDialog} con sfondo finestra trasparente, lasciando visibile solo
+     * il contenitore personalizzato con angoli arrotondati creato da {@link #createDialogContainer}.
+     */
+    public AlertDialog showThemedDialog(View content, boolean cancelable) {
+        AlertDialog dialog = new AlertDialog.Builder(host)
+                .setView(content)
+                .setCancelable(cancelable)
+                .create();
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+        return dialog;
+    }
+
+    /** Crea una riga orizzontale per i pulsanti di conferma/annulla in fondo a un dialog. */
+    public LinearLayout createDialogButtonRow() {
+        LinearLayout row = new LinearLayout(host);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(16);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    /** Distribuisce equamente (peso 1:1) due pulsanti affiancati dentro una riga orizzontale. */
+    public void addTwoButtons(LinearLayout row, Button left, Button right) {
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp1.rightMargin = dp(6);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp2.leftMargin = dp(6);
+        row.addView(left, lp1);
+        row.addView(right, lp2);
+    }
+
+    /** Crea una linea divisoria orizzontale spessa 1dp del colore {@code border}. */
+    public View dividerView() {
+        View v = new View(host);
+        v.setBackgroundColor(p().border);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        return v;
+    }
+
+    // ==================== SELETTORI CONDIVISI TEMA & BRAND ====================
+
+    /**
+     * Popola una card con la griglia 2x4 dei temi disponibili e, se è attivo un tema personalizzato
+     * (Dark/Light + Personalizzato), mostra anche la griglia 6x5 dei 30 colori accento.
+     */
+    public void populateThemeSelectorCard(LinearLayout themeCard, Runnable onThemeChanged) {
+        PrefsManager prefs = host.getPrefs();
+        ThemePalette palette = p();
+
+        themeCard.addView(sectionTitle("Tema dell'app"));
+        themeCard.addView(sectionSubtitle("Scegli un tema fisso oppure Dark/Light con colore personalizzato"));
+
+        String[][] themes = {
+                {PrefsManager.THEME_DARK, "Dark Mode"},
+                {PrefsManager.THEME_LIGHT, "Light Mode"},
+                {PrefsManager.THEME_AUTO, "Auto"},
+                {PrefsManager.THEME_PURPLE, "Purple Mode"},
+                {PrefsManager.THEME_ORANGE, "Orange Mode"},
+                {PrefsManager.THEME_CELESTIAL, "Celestial Mode"},
+                {PrefsManager.THEME_DARK_CUSTOM, "Dark + Personalizzato"},
+                {PrefsManager.THEME_LIGHT_CUSTOM, "Light + Personalizzato"}
+        };
+        String currentTheme = prefs.getTheme();
+
+        for (int i = 0; i < themes.length; i += 2) {
+            LinearLayout row = new LinearLayout(host);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(8);
+            row.setLayoutParams(rowLp);
+
+            for (int j = 0; j < 2 && (i + j) < themes.length; j++) {
+                final String key = themes[i + j][0];
+                final String label = themes[i + j][1];
+                boolean selected = key.equals(currentTheme);
+
+                TextView chip = createChipButton(label, selected);
+                chip.setTextSize(12);
+                chip.setOnClickListener(v -> {
+                    prefs.setTheme(key);
+                    onThemeChanged.run();
+                });
+                LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (j == 0) chipLp.rightMargin = dp(6);
+                else chipLp.leftMargin = dp(6);
+                row.addView(chip, chipLp);
+            }
+            themeCard.addView(row);
+        }
+
+        if (PrefsManager.THEME_DARK_CUSTOM.equals(currentTheme)
+                || PrefsManager.THEME_LIGHT_CUSTOM.equals(currentTheme)) {
+            View sep = dividerView();
+            LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            sepLp.topMargin = dp(14);
+            sepLp.bottomMargin = dp(10);
+            themeCard.addView(sep, sepLp);
+
+            TextView colorLabel = new TextView(host);
+            colorLabel.setText("Colore personalizzato (30 colori)");
+            colorLabel.setTextSize(13);
+            colorLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            colorLabel.setTextColor(palette.textPrimary);
+            themeCard.addView(colorLabel);
+
+            String currentCustomColor = prefs.getCustomColor();
+            int colsPerRow = 6;
+            for (int i = 0; i < ThemePalette.CUSTOM_COLORS.length; i += colsPerRow) {
+                LinearLayout swatchRow = new LinearLayout(host);
+                swatchRow.setOrientation(LinearLayout.HORIZONTAL);
+                swatchRow.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                srLp.topMargin = dp(8);
+                swatchRow.setLayoutParams(srLp);
+
+                for (int j = 0; j < colsPerRow && (i + j) < ThemePalette.CUSTOM_COLORS.length; j++) {
+                    final String hex = ThemePalette.CUSTOM_COLORS[i + j];
+                    int swatchColor = Color.parseColor(hex);
+                    boolean isPicked = hex.equalsIgnoreCase(currentCustomColor);
+
+                    FrameLayout cell = new FrameLayout(host);
+                    cell.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1f));
+
+                    TextView dot = new TextView(host);
+                    dot.setGravity(Gravity.CENTER);
+                    dot.setTextSize(15);
+                    dot.setTypeface(Typeface.DEFAULT_BOLD);
+                    dot.setText(isPicked ? "✓" : "");
+                    dot.setTextColor(ThemePalette.contrastTextFor(swatchColor));
+                    dot.setBackground(ThemePalette.roundedRect(
+                            swatchColor,
+                            isPicked ? palette.textPrimary : Color.TRANSPARENT,
+                            isPicked ? dp(2) : 0,
+                            dp(19)));
+                    dot.setOnClickListener(v -> {
+                        prefs.setCustomColor(hex);
+                        onThemeChanged.run();
+                    });
+
+                    FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(36), dp(36));
+                    dotLp.gravity = Gravity.CENTER;
+                    cell.addView(dot, dotLp);
+                    swatchRow.addView(cell);
+                }
+                themeCard.addView(swatchRow);
+            }
+        }
+    }
+
+    /**
+     * Popola una card con i brand selezionabili (i 4 predefiniti + quelli aggiunti dall'utente,
+     * provvisti di pulsante "✕" per la rimozione) e il pulsante per aggiungere nuovi brand.
+     */
+    public void populateBrandSelectorCard(LinearLayout brandCard, Runnable onBrandChanged) {
+        PrefsManager prefs = host.getPrefs();
+        ThemePalette palette = p();
+
+        brandCard.addView(sectionTitle("Brand attivo"));
+        brandCard.addView(sectionSubtitle(
+                "Usato come contesto nell'analisi AI dei fogli giacenza (puoi aggiungerne di personalizzati)"));
+
+        List<String> allBrands = prefs.getAllBrands();
+        String currentBrand = prefs.getBrand();
+
+        for (int i = 0; i < allBrands.size(); i += 2) {
+            LinearLayout row = new LinearLayout(host);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(8);
+            row.setLayoutParams(rowLp);
+
+            for (int j = 0; j < 2; j++) {
+                LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (j == 0) chipLp.rightMargin = dp(6);
+                else chipLp.leftMargin = dp(6);
+
+                if (i + j < allBrands.size()) {
+                    final String brand = allBrands.get(i + j);
+                    boolean selected = brand.equalsIgnoreCase(currentBrand);
+                    boolean isCustom = !prefs.isDefaultBrand(brand);
+
+                    if (isCustom) {
+                        LinearLayout chipBox = new LinearLayout(host);
+                        chipBox.setOrientation(LinearLayout.HORIZONTAL);
+                        chipBox.setGravity(Gravity.CENTER_VERTICAL);
+                        chipBox.setBackground(ThemePalette.roundedRect(
+                                selected ? palette.accent : palette.surfaceAlt,
+                                selected ? palette.accent : palette.border,
+                                dp(1), dp(12)));
+
+                        TextView nameTv = new TextView(host);
+                        nameTv.setText(brand);
+                        nameTv.setGravity(Gravity.CENTER);
+                        nameTv.setTextSize(13);
+                        nameTv.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                        nameTv.setTextColor(selected ? palette.accentText : palette.textPrimary);
+                        nameTv.setPadding(dp(10), dp(11), dp(4), dp(11));
+                        nameTv.setOnClickListener(v -> {
+                            prefs.setBrand(brand);
+                            host.updateBrandBadge(brand);
+                            onBrandChanged.run();
+                        });
+                        chipBox.addView(nameTv, new LinearLayout.LayoutParams(
+                                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        TextView delTv = new TextView(host);
+                        delTv.setText("✕");
+                        delTv.setTextSize(12);
+                        delTv.setTypeface(Typeface.DEFAULT_BOLD);
+                        delTv.setTextColor(selected ? palette.accentText : palette.danger);
+                        delTv.setPadding(dp(8), dp(11), dp(10), dp(11));
+                        delTv.setOnClickListener(v -> confirmRemoveCustomBrand(brand, onBrandChanged));
+                        chipBox.addView(delTv);
+
+                        row.addView(chipBox, chipLp);
+                    } else {
+                        TextView chip = createChipButton(brand, selected);
+                        chip.setOnClickListener(v -> {
+                            prefs.setBrand(brand);
+                            host.updateBrandBadge(brand);
+                            onBrandChanged.run();
+                        });
+                        row.addView(chip, chipLp);
+                    }
+                } else {
+                    row.addView(new View(host), chipLp);
+                }
+            }
+            brandCard.addView(row);
+        }
+
+        Button addBrandBtn = createSecondaryButton("+ Aggiungi brand personalizzato");
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addLp.topMargin = dp(10);
+        addBrandBtn.setOnClickListener(v -> showAddBrandDialog(onBrandChanged));
+        brandCard.addView(addBrandBtn, addLp);
+    }
+
+    /** Mostra il dialog di inserimento per aggiungere un nuovo brand personalizzato e attivarlo subito. */
+    private void showAddBrandDialog(Runnable onBrandChanged) {
+        PrefsManager prefs = host.getPrefs();
+        LinearLayout box = createDialogContainer("Nuovo brand");
+
+        TextView info = new TextView(host);
+        info.setText("Inserisci il nome del brand da aggiungere alla lista (es. Apple, Honor, OPPO, Nothing):");
+        info.setTextColor(p().textSecondary);
+        info.setTextSize(13);
+        box.addView(info);
+
+        EditText input = createStyledEditText("Nome del brand...");
+        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inLp.topMargin = dp(10);
+        box.addView(input, inLp);
+
+        AlertDialog dialog = showThemedDialog(box, true);
+
+        LinearLayout btnRow = createDialogButtonRow();
+        Button cancelBtn = createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+
+        Button addBtn = createPrimaryButton("Aggiungi");
+        addBtn.setOnClickListener(v -> {
+            String raw = input.getText().toString().trim();
+            if (raw.isEmpty()) {
+                toast("Inserisci un nome valido");
+                return;
+            }
+            if (!prefs.addCustomBrand(raw)) {
+                toast("Questo brand è già presente");
+                return;
+            }
+            prefs.setBrand(raw);
+            host.updateBrandBadge(raw);
+            dialog.dismiss();
+            toast("Brand \"" + raw + "\" aggiunto e selezionato");
+            onBrandChanged.run();
+        });
+
+        addTwoButtons(btnRow, cancelBtn, addBtn);
+        box.addView(btnRow);
+    }
+
+    /** Chiede conferma prima di rimuovere un brand personalizzato dalla lista. */
+    private void confirmRemoveCustomBrand(String brand, Runnable onBrandChanged) {
+        PrefsManager prefs = host.getPrefs();
+        LinearLayout box = createDialogContainer("Rimuovi brand");
+
+        TextView msg = new TextView(host);
+        msg.setText("Vuoi rimuovere il brand personalizzato \"" + brand + "\" dalla lista?");
+        msg.setTextColor(p().textSecondary);
+        msg.setTextSize(14);
+        box.addView(msg);
+
+        AlertDialog dialog = showThemedDialog(box, true);
+
+        LinearLayout btnRow = createDialogButtonRow();
+        Button cancelBtn = createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+
+        Button removeBtn = createPrimaryButton("Rimuovi");
+        removeBtn.setBackground(ThemePalette.roundedRect(p().danger, 0, 0, dp(10)));
+        removeBtn.setTextColor(Color.WHITE);
+        removeBtn.setOnClickListener(v -> {
+            prefs.removeCustomBrand(brand);
+            host.updateBrandBadge(prefs.getBrand());
+            dialog.dismiss();
+            toast("Brand rimosso");
+            onBrandChanged.run();
+        });
+
+        addTwoButtons(btnRow, cancelBtn, removeBtn);
+        box.addView(btnRow);
+    }
+}

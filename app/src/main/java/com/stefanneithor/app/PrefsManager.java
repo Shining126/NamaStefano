@@ -1,0 +1,390 @@
+package com.stefanneithor.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Wrapper tipizzato su {@link SharedPreferences} per salvare e leggere tutte le configurazioni
+ * persistenti dell'app: tema e colore accento, brand attivo e brand personalizzati, Gemini API Key,
+ * URL aggiornamenti OTA, stato dell'onboarding e flag di debug/logging.
+ * <p>
+ * Supporta inoltre l'esportazione e l'importazione dell'intera configurazione in file di testo {@code .conf}.
+ */
+public class PrefsManager {
+    private static final String PREFS_NAME = "stefanneithor_prefs";
+
+    // Chiavi delle SharedPreferences
+    private static final String KEY_THEME = "app_theme";
+    private static final String KEY_CUSTOM_COLOR = "custom_accent_color";
+    private static final String KEY_BRAND = "active_brand";
+    private static final String KEY_CUSTOM_BRANDS = "custom_brands_json";
+    private static final String KEY_API_KEY = "gemini_api_key";
+    private static final String KEY_UPDATE_URL = "update_server_url";
+    private static final String KEY_AUTO_UPDATE = "auto_check_update";
+    private static final String KEY_ONBOARDING_DONE = "onboarding_done";
+    private static final String KEY_DEBUG_MODE = "debug_mode";
+    private static final String KEY_LOGGING_ENABLED = "logging_enabled";
+
+    // Identificativi dei temi supportati (risolti in colori concreti da ThemePalette)
+    public static final String THEME_DARK = "dark";
+    public static final String THEME_LIGHT = "light";
+    public static final String THEME_AUTO = "auto";
+    public static final String THEME_PURPLE = "purple";
+    public static final String THEME_ORANGE = "orange";
+    public static final String THEME_CELESTIAL = "celestial";
+    public static final String THEME_DARK_CUSTOM = "dark_custom";
+    public static final String THEME_LIGHT_CUSTOM = "light_custom";
+
+    /** URL predefinito del manifest JSON remoto usato per il controllo aggiornamenti OTA. */
+    public static final String DEFAULT_UPDATE_URL =
+            "https://raw.githubusercontent.com/Shining126/NamaStefano/refs/heads/main/version.json";
+
+    /** Brand predefiniti sempre presenti e non eliminabili dall'utente. */
+    public static final String[] DEFAULT_BRANDS = {"Google", "Samsung", "Motorola", "Xiaomi"};
+
+    private static final List<String> VALID_THEMES = Arrays.asList(
+            THEME_DARK, THEME_LIGHT, THEME_AUTO, THEME_PURPLE,
+            THEME_ORANGE, THEME_CELESTIAL, THEME_DARK_CUSTOM, THEME_LIGHT_CUSTOM
+    );
+
+    private final SharedPreferences prefs;
+
+    public PrefsManager(Context context) {
+        this.prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public boolean isOnboardingCompleted() {
+        return prefs.getBoolean(KEY_ONBOARDING_DONE, false);
+    }
+
+    public void setOnboardingCompleted(boolean completed) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, completed).apply();
+    }
+
+    public boolean isDebugMode() {
+        return prefs.getBoolean(KEY_DEBUG_MODE, false);
+    }
+
+    public void setDebugMode(boolean enabled) {
+        prefs.edit().putBoolean(KEY_DEBUG_MODE, enabled).apply();
+    }
+
+    public boolean isLoggingEnabled() {
+        return prefs.getBoolean(KEY_LOGGING_ENABLED, true);
+    }
+
+    public void setLoggingEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_LOGGING_ENABLED, enabled).apply();
+    }
+
+    public String getTheme() {
+        return prefs.getString(KEY_THEME, THEME_AUTO);
+    }
+
+    public void setTheme(String theme) {
+        if (VALID_THEMES.contains(theme)) {
+            prefs.edit().putString(KEY_THEME, theme).apply();
+        }
+    }
+
+    public String getCustomColor() {
+        return prefs.getString(KEY_CUSTOM_COLOR, "#2563EB");
+    }
+
+    /** Salva il colore accento personalizzato solo se rispetta il formato esadecimale #RRGGBB o #RRGGBBAA. */
+    public void setCustomColor(String hexColor) {
+        if (hexColor != null && hexColor.matches("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")) {
+            prefs.edit().putString(KEY_CUSTOM_COLOR, hexColor).apply();
+        }
+    }
+
+    public String getBrand() {
+        return prefs.getString(KEY_BRAND, "Google");
+    }
+
+    public void setBrand(String brand) {
+        if (brand != null && !brand.trim().isEmpty()) {
+            prefs.edit().putString(KEY_BRAND, brand.trim()).apply();
+        }
+    }
+
+    /** Verifica se il brand indicato fa parte dell'elenco predefinito non rimovibile. */
+    public boolean isDefaultBrand(String brand) {
+        if (brand == null) return false;
+        for (String def : DEFAULT_BRANDS) {
+            if (def.equalsIgnoreCase(brand.trim())) return true;
+        }
+        return false;
+    }
+
+    /** Restituisce i brand personalizzati aggiunti dall'utente (serializzati come JSON array). */
+    public List<String> getCustomBrands() {
+        List<String> list = new ArrayList<>();
+        String raw = prefs.getString(KEY_CUSTOM_BRANDS, "[]");
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String b = arr.optString(i, "").trim();
+                if (!b.isEmpty() && !isDefaultBrand(b) && !containsIgnoreCase(list, b)) {
+                    list.add(b);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    /** Restituisce la lista unificata: prima i brand di default, poi quelli personalizzati. */
+    public List<String> getAllBrands() {
+        List<String> all = new ArrayList<>(Arrays.asList(DEFAULT_BRANDS));
+        for (String custom : getCustomBrands()) {
+            if (!containsIgnoreCase(all, custom)) {
+                all.add(custom);
+            }
+        }
+        return all;
+    }
+
+    /**
+     * Aggiunge un nuovo brand personalizzato dopo averlo sanitizzato (rimozione virgole e newline
+     * per compatibilità con l'export .conf) ed evitato duplicati case-insensitive.
+     *
+     * @return {@code true} se aggiunto, {@code false} se vuoto o già esistente.
+     */
+    public boolean addCustomBrand(String brandName) {
+        if (brandName == null) return false;
+        String clean = brandName.trim().replace(",", "").replace("\n", "").replace("\r", "");
+        if (clean.isEmpty()) return false;
+        if (containsIgnoreCase(getAllBrands(), clean)) return false;
+
+        List<String> custom = getCustomBrands();
+        custom.add(clean);
+        saveCustomBrands(custom);
+        return true;
+    }
+
+    /**
+     * Rimuove un brand personalizzato; se era quello attivo, reimposta il primo brand predefinito.
+     */
+    public void removeCustomBrand(String brandName) {
+        if (brandName == null || isDefaultBrand(brandName)) return;
+        List<String> custom = getCustomBrands();
+        List<String> updated = new ArrayList<>();
+        for (String b : custom) {
+            if (!b.equalsIgnoreCase(brandName.trim())) {
+                updated.add(b);
+            }
+        }
+        saveCustomBrands(updated);
+        if (getBrand().equalsIgnoreCase(brandName.trim())) {
+            setBrand(DEFAULT_BRANDS[0]);
+        }
+    }
+
+    private void saveCustomBrands(List<String> list) {
+        JSONArray arr = new JSONArray();
+        for (String b : list) {
+            arr.put(b);
+        }
+        prefs.edit().putString(KEY_CUSTOM_BRANDS, arr.toString()).apply();
+    }
+
+    private boolean containsIgnoreCase(List<String> list, String target) {
+        for (String item : list) {
+            if (item.equalsIgnoreCase(target)) return true;
+        }
+        return false;
+    }
+
+    public String getApiKey() {
+        return prefs.getString(KEY_API_KEY, "").trim();
+    }
+
+    public void setApiKey(String apiKey) {
+        prefs.edit().putString(KEY_API_KEY, apiKey != null ? apiKey.trim() : "").apply();
+    }
+
+    /** Restituisce l'URL del manifest OTA salvato, oppure quello predefinito se vuoto. */
+    public String getUpdateUrl() {
+        String saved = prefs.getString(KEY_UPDATE_URL, "").trim();
+        return saved.isEmpty() ? DEFAULT_UPDATE_URL : saved;
+    }
+
+    public void setUpdateUrl(String url) {
+        prefs.edit().putString(KEY_UPDATE_URL, url != null ? url.trim() : "").apply();
+    }
+
+    public boolean isAutoCheckUpdate() {
+        return prefs.getBoolean(KEY_AUTO_UPDATE, true);
+    }
+
+    public void setAutoCheckUpdate(boolean enabled) {
+        prefs.edit().putBoolean(KEY_AUTO_UPDATE, enabled).apply();
+    }
+
+    /**
+     * Genera un riepilogo testuale di tutte le preferenze per il pannello Debug,
+     * mascherando parzialmente la Gemini API Key per sicurezza.
+     */
+    public String dumpRawPreferences() {
+        String key = getApiKey();
+        String maskedKey = key.isEmpty()
+                ? "(vuota)"
+                : (key.length() > 10
+                ? key.substring(0, 6) + "..." + key.substring(key.length() - 4) + " (" + key.length() + " char)"
+                : "*** (" + key.length() + " char)");
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("onboarding_done = ").append(isOnboardingCompleted()).append("\n");
+        sb.append("debug_mode = ").append(isDebugMode()).append("\n");
+        sb.append("logging_enabled = ").append(isLoggingEnabled()).append("\n");
+        sb.append("app_theme = ").append(getTheme()).append("\n");
+        sb.append("custom_accent_color = ").append(getCustomColor()).append("\n");
+        sb.append("active_brand = ").append(getBrand()).append("\n");
+        sb.append("custom_brands_json = ").append(prefs.getString(KEY_CUSTOM_BRANDS, "[]")).append("\n");
+        sb.append("gemini_api_key = ").append(maskedKey).append("\n");
+        sb.append("update_server_url = ").append(getUpdateUrl()).append("\n");
+        sb.append("auto_check_update = ").append(isAutoCheckUpdate()).append("\n");
+        return sb.toString();
+    }
+
+    // ==================== EXPORT / IMPORT CONFIGURAZIONE (.conf) ====================
+
+    /**
+     * Serializza tutte le impostazioni correnti in formato chiave=valore (.conf)
+     * pronto per il backup o il trasferimento su un altro dispositivo.
+     */
+    public String exportConfString() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Diamond Stock IA - Configurazione esportata (.conf)\n");
+        sb.append("# Attenzione: questo file contiene la tua Gemini API Key, conservalo in luogo sicuro.\n\n");
+        sb.append("app_theme=").append(getTheme()).append("\n");
+        sb.append("custom_accent_color=").append(getCustomColor()).append("\n");
+        sb.append("active_brand=").append(getBrand()).append("\n");
+
+        List<String> customBrands = getCustomBrands();
+        StringBuilder cb = new StringBuilder();
+        for (int i = 0; i < customBrands.size(); i++) {
+            if (i > 0) cb.append(",");
+            cb.append(customBrands.get(i));
+        }
+        sb.append("custom_brands=").append(cb).append("\n");
+        sb.append("gemini_api_key=").append(getApiKey()).append("\n");
+        sb.append("update_server_url=").append(getUpdateUrl()).append("\n");
+        sb.append("auto_check_update=").append(isAutoCheckUpdate()).append("\n");
+        sb.append("debug_mode=").append(isDebugMode()).append("\n");
+        sb.append("logging_enabled=").append(isLoggingEnabled()).append("\n");
+        return sb.toString();
+    }
+
+    /**
+     * Analizza un file di configurazione (.conf) in formato chiave=valore e applica tutte le chiavi valide.
+     * Ignora righe vuote, commenti (# o ;) e gestisce l'eventuale BOM UTF-8 iniziale.
+     *
+     * @return numero di impostazioni riconosciute e applicate.
+     * @throws IllegalArgumentException se il contenuto è vuoto o privo di impostazioni valide.
+     */
+    public int importConfString(String content) throws Exception {
+        if (content == null || content.trim().isEmpty()) {
+            throw new IllegalArgumentException("Il file .conf è vuoto.");
+        }
+
+        // Rimuove eventuale Byte Order Mark UTF-8 aggiunto da editor Windows
+        String text = content;
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1);
+        }
+
+        int applied = 0;
+        // Posticipato fino a fine parsing per assicurarsi che custom_brands sia già stato caricato
+        String pendingActiveBrand = null;
+
+        String[] lines = text.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) continue;
+
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+
+            String key = line.substring(0, eq).trim().toLowerCase(Locale.ROOT);
+            String val = line.substring(eq + 1).trim();
+
+            switch (key) {
+                case "app_theme":
+                    if (VALID_THEMES.contains(val)) {
+                        setTheme(val);
+                        applied++;
+                    }
+                    break;
+                case "custom_accent_color":
+                    if (val.matches("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")) {
+                        setCustomColor(val);
+                        applied++;
+                    }
+                    break;
+                case "custom_brands":
+                    List<String> importedBrands = new ArrayList<>();
+                    if (!val.isEmpty()) {
+                        for (String part : val.split(",")) {
+                            String b = part.trim();
+                            if (!b.isEmpty() && !isDefaultBrand(b) && !containsIgnoreCase(importedBrands, b)) {
+                                importedBrands.add(b);
+                            }
+                        }
+                    }
+                    saveCustomBrands(importedBrands);
+                    applied++;
+                    break;
+                case "active_brand":
+                    if (!val.isEmpty()) {
+                        pendingActiveBrand = val;
+                        applied++;
+                    }
+                    break;
+                case "gemini_api_key":
+                    setApiKey(val);
+                    applied++;
+                    break;
+                case "update_server_url":
+                    setUpdateUrl(val);
+                    applied++;
+                    break;
+                case "auto_check_update":
+                    setAutoCheckUpdate("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                case "debug_mode":
+                    setDebugMode("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                case "logging_enabled":
+                    setLoggingEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        // Applica il brand attivo solo dopo aver importato i brand personalizzati, aggiungendolo se mancante
+        if (pendingActiveBrand != null) {
+            if (!isDefaultBrand(pendingActiveBrand) && !containsIgnoreCase(getAllBrands(), pendingActiveBrand)) {
+                addCustomBrand(pendingActiveBrand);
+            }
+            setBrand(pendingActiveBrand);
+        }
+
+        if (applied == 0) {
+            throw new IllegalArgumentException("Nessuna impostazione valida trovata nel file .conf.");
+        }
+        return applied;
+    }
+}

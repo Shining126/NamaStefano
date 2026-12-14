@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+app/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+local.properties
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Keystores & secrets
+*.jks
+*.keystore
+*.conf
+
+# Built APK / AAB artifacts
+*.apk
+*.ap_
+*.aab
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

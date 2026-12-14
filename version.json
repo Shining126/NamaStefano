@@ -1,0 +1,36 @@
+{
+  "versionCode": 15,
+  "versionName": "1.9.5",
+  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v1.9.5/app-debug.apk",
+  "changelog": "• Nuova animazione di ingresso 3D al primo avvio: il logo dei diamanti prende profondità prospettica ruotando su 3 assi, si illumina di blu e la camera entra direttamente dentro il diamante zaffiro riempiendo lo schermo.\n• Nuova schermata di benvenuto e procedura guidata ridisegnata in stile Google Pixel (Material You), con forme organiche animate che compaiono, fluttuano e cambiano forma in tempo reale.\n• Rinnovato il wizard in 3 passaggi con indicatore di avanzamento a pillole, badge animati per ogni step, transizioni fluide e pulsanti pill in stile configurazione Pixel.",
+  "history": [
+    {
+      "version": "1.9.4",
+      "notes": "• Risolto il bug nella sezione AI per cui la foto o il PDF selezionato restavano visibili anche dopo il completamento del caricamento delle giacenze.\n• Aggiunta pulizia automatica dello stato di input e della cache temporanea della fotocamera al termine dell'inizializzazione o dell'aggiornamento stock."
+    },
+    {
+      "version": "1.9.3",
+      "notes": "• Aggiunta Modalità Debug con banner diagonale rosso 'DEBUG' in alto a destra (stile Flutter/Dart) e nuova scheda 'Debug' nella barra inferiore.\n• Aggiunto ispettore dati grezzi nella scheda Debug: risposta JSON grezza di Gemini (con tempi e HTTP status), version.json OTA, SharedPreferences e dump SQLite completo.\n• Aggiunti strumenti di test e azioni forzate in Debug (controllo OTA forzato, riavvio wizard iniziale, snapshot manuale, articoli di test, pulizia cache fotocamera e simulazione errori/crash).\n• Aggiunto menu a tendina 'Impostazioni avanzate' (chiuso di default) nelle Impostazioni per attivare/disattivare Debug Mode e registrazione log senza rischi di tocchi accidentali.\n• Potenziato il sistema di log su file con tracciamento delle operazioni riuscite (OK), visualizzatore integrato, copia negli appunti, esportazione .log e pulizia file."
+    },
+    {
+      "version": "1.9.2",
+      "notes": "• Refactoring strutturale dell'architettura: codice suddiviso in moduli dedicati (AI, Stock, Impostazioni, Snapshot, Aggiornamenti, Onboarding, Media e UI) per maggiore stabilità e manutenibilità.\n• Ottimizzazione gestione operazioni in background: sostituito l'esecutore a singolo thread con un thread pool parallelo per evitare attese tra anteprime foto, controllo aggiornamenti e analisi AI.\n• Attivato il sistema di logging locale (AppLogger) con tracciamento automatico di errori di rete, I/O e crash non gestiti.\n• Miglioramenti generali di reattività e gestione della memoria nel caricamento dei file."
+    },
+    {
+      "version": "1.9.1",
+      "notes": "• Aggiunto supporto foto dalla galleria nella sezione AI (in alternativa al PDF) con anteprima.\n• Aggiunto pulsante 'Scatta' per fotografare direttamente il foglio giacenze dall'app, con rotazione automatica e ottimizzazione dell'immagine.\n• Fix giacenze negative (-1 / 1-): i prodotti con quantità negativa vengono ora riconosciuti e ignorati automaticamente.\n• Fix analisi multi-brand e timeout Gemini: riscritto il prompt per estrarre correttamente qualsiasi marca (Samsung, Xiaomi, Motorola, ecc.) ed estesi timeout e limite token per fogli molto densi."
+    },
+    {
+      "version": "1.9",
+      "notes": "• Nuova icona app ridisegnata in stile moderno a 4 diamanti su sfondo bianco con diamante destro blu zaffiro.\n• Nuova animazione di avvio e procedura guidata al primo accesso (brand, tema e API Key opzionale).\n• Supporto brand personalizzati oltre ai 4 predefiniti.\n• Barra di caricamento animata con fasi e percentuale durante l'analisi Gemini.\n• Esportazione e importazione configurazione tramite file .conf.\n• Popup aggiornamenti con sezione espandibile 'Vedi altro' per le versioni precedenti."
+    },
+    {
+      "version": "1.8.1",
+      "notes": "• Aggiunto il pulsante 'Tutti' / 'Nessuno' nella barra di selezione della sezione Stock per selezionare o deselezionare rapidamente tutti gli articoli visibili."
+    },
+    {
+      "version": "1.8",
+      "notes": "• Risolto il crash all'avvio su dispositivi Android 15 e Samsung One UI (fix WindowInsetsController/DecorView).\n• Standardizzato il tema base dell'app per compatibilità tra diversi produttori.\n• Aggiunta schermata diagnostica di emergenza in caso di errore di avvio."
+    }
+  ]
+}

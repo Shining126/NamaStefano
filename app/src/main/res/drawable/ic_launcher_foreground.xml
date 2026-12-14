@@ -1,0 +1,41 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Diamante Superiore (Platino) -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M54,23 L54,51 L44,37 Z" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M54,23 L64,37 L54,51 Z" />
+
+    <!-- Diamante Sinistro (Acciaio) -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M40,40 L40,68 L30,54 Z" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M40,40 L50,54 L40,68 Z" />
+
+    <!-- Diamante Inferiore (Ardesia) -->
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M54,57 L54,85 L44,71 Z" />
+    <path
+        android:fillColor="#475569"
+        android:pathData="M54,57 L64,71 L54,85 Z" />
+
+    <!-- Diamante Destro (Blu Zaffiro moderno) -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M68,40 L68,68 L58,54 Z" />
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M68,40 L78,54 L68,68 Z" />
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M68,40 L68,54 L58,54 Z" />
+</vector>
