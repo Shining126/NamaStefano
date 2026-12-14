@@ -199,7 +199,7 @@ public class DebugTabController {
             host.getUpdateController().checkForAppUpdate(false);
         });
 
-        addActionBtn(forceCard, "Riesegui animazione + wizard primo accesso", false, v -> {
+        addActionBtn(forceCard, "Riesegui animazione \'Wizard_INIT\' ", false, v -> {
             AppLogger.i("DEBUG", "Riavvio forzato animazione onboarding");
             prefs.setOnboardingCompleted(false);
             host.getOnboardingController().showOnboardingAnimation();

@@ -38,6 +38,7 @@ public class SettingsTabController {
 
     private final MainActivity host;
     private boolean advancedExpanded = false; // Sempre chiusa di default
+    private boolean cheatsExpanded = false;   // Sotto-sezione Cheats chiusa di default
 
     public SettingsTabController(MainActivity host) {
         this.host = host;
@@ -135,9 +136,9 @@ public class SettingsTabController {
 
         // 4) Configurazione .conf
         LinearLayout confCard = ui.createCard();
-        confCard.addView(ui.sectionTitle("Configurazione (.conf)"));
+        confCard.addView(ui.sectionTitle("Configurazione"));
         confCard.addView(ui.sectionSubtitle(
-                "Esporta o importa tutte le impostazioni (API Key, tema, colore, brand personalizzati e URL aggiornamenti) per trasferirle su un altro dispositivo."));
+                "Esporta o importa tutte le impostazioni per trasferirle o ripristinarle su questo o un altro dispositivo."));
 
         LinearLayout confBtnRow = new LinearLayout(host);
         confBtnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -195,7 +196,7 @@ public class SettingsTabController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         snapRowLp.topMargin = ui.dp(12);
 
-        Button viewSnapBtn = ui.createPrimaryButton("Vedi / Ripristina");
+        Button viewSnapBtn = ui.createPrimaryButton("Ripristina");
         viewSnapBtn.setOnClickListener(v -> snapshots.showSnapshotListDialog());
 
         Button clearSnapBtn = ui.createSecondaryButton("Svuota snapshot");
@@ -418,6 +419,9 @@ public class SettingsTabController {
         clearLogBtn.setOnClickListener(v -> confirmClearLogs());
         body.addView(clearLogBtn, clLp);
 
+        // Sotto-sezione a scomparsa "Cheats" (chiusa di default)
+        body.addView(buildCheatsDropdownBox());
+
         advCard.addView(body);
 
         headerRow.setOnClickListener(v -> {
@@ -427,6 +431,106 @@ public class SettingsTabController {
         });
 
         return advCard;
+    }
+
+    /**
+     * Costruisce la sotto-sezione espandibile "Cheats" dentro le Impostazioni avanzate
+     * per attivare opzioni extra (come lo sblocco del caricamento PDF nella sezione AI).
+     */
+    private LinearLayout buildCheatsDropdownBox() {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+
+        LinearLayout cheatsBox = new LinearLayout(host);
+        cheatsBox.setOrientation(LinearLayout.VERTICAL);
+        cheatsBox.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+        cheatsBox.setBackground(ThemePalette.roundedRect(
+                palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(12)));
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.topMargin = ui.dp(14);
+        cheatsBox.setLayoutParams(boxLp);
+
+        LinearLayout headerRow = new LinearLayout(host);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setClickable(true);
+        headerRow.setFocusable(true);
+
+        LinearLayout titleCol = new LinearLayout(host);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView titleTv = new TextView(host);
+        titleTv.setText("Cheats");
+        titleTv.setTextSize(14);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextColor(palette.textPrimary);
+        titleCol.addView(titleTv);
+
+        final TextView subTv = new TextView(host);
+        subTv.setText(prefs.isCheatPdfEnabled()
+                ? "Caricamento PDF sbloccato nella sezione AI"
+                : "Sblocchi extra e funzioni nascoste");
+        subTv.setTextSize(12);
+        subTv.setTextColor(prefs.isCheatPdfEnabled() ? palette.accent : palette.textSecondary);
+        titleCol.addView(subTv);
+
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView arrowTv = new TextView(host);
+        arrowTv.setText(cheatsExpanded ? "▾" : "▸");
+        arrowTv.setTextSize(18);
+        arrowTv.setTypeface(Typeface.DEFAULT_BOLD);
+        arrowTv.setTextColor(palette.textSecondary);
+        arrowTv.setPadding(ui.dp(8), ui.dp(2), ui.dp(2), ui.dp(2));
+        headerRow.addView(arrowTv);
+
+        cheatsBox.addView(headerRow);
+
+        final LinearLayout cheatsBody = new LinearLayout(host);
+        cheatsBody.setOrientation(LinearLayout.VERTICAL);
+        cheatsBody.setVisibility(cheatsExpanded ? View.VISIBLE : View.GONE);
+
+        View sep = ui.dividerView();
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1));
+        sepLp.topMargin = ui.dp(10);
+        sepLp.bottomMargin = ui.dp(8);
+        cheatsBody.addView(sep, sepLp);
+
+        CheckBox cheatPdfCb = new CheckBox(host);
+        cheatPdfCb.setText("Abilita caricamento PDF (sezione AI)");
+        cheatPdfCb.setTextColor(palette.textPrimary);
+        cheatPdfCb.setTextSize(13);
+        cheatPdfCb.setTypeface(Typeface.DEFAULT_BOLD);
+        cheatPdfCb.setChecked(prefs.isCheatPdfEnabled());
+        cheatPdfCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
+        cheatPdfCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.setCheatPdfEnabled(isChecked);
+            AppLogger.i("CHEATS", "Caricamento PDF sezione AI " + (isChecked ? "ATTIVATO" : "DISATTIVATO"));
+            subTv.setText(isChecked
+                    ? "Caricamento PDF sbloccato nella sezione AI"
+                    : "Sblocchi extra e funzioni nascoste");
+            subTv.setTextColor(isChecked ? palette.accent : palette.textSecondary);
+            ui.toast(isChecked ? "Opzione PDF sbloccata nella sezione AI" : "Opzione PDF nascosta nella sezione AI");
+        });
+        cheatsBody.addView(cheatPdfCb);
+
+        TextView cheatPdfHint = ui.sectionSubtitle(
+                "Mostra il pulsante PDF nella sezione AI (visibile automaticamente anche quando la Modalità Debug è attiva).");
+        cheatsBody.addView(cheatPdfHint);
+
+        cheatsBox.addView(cheatsBody);
+
+        headerRow.setOnClickListener(v -> {
+            cheatsExpanded = !cheatsExpanded;
+            cheatsBody.setVisibility(cheatsExpanded ? View.VISIBLE : View.GONE);
+            arrowTv.setText(cheatsExpanded ? "▾" : "▸");
+        });
+
+        return cheatsBox;
     }
 
     // ==================== PICKER & HANDLER I/O ====================

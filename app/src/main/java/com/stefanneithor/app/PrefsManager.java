@@ -31,6 +31,7 @@ public class PrefsManager {
     private static final String KEY_ONBOARDING_DONE = "onboarding_done";
     private static final String KEY_DEBUG_MODE = "debug_mode";
     private static final String KEY_LOGGING_ENABLED = "logging_enabled";
+    private static final String KEY_CHEAT_PDF = "cheat_pdf_enabled";
 
     // Identificativi dei temi supportati (risolti in colori concreti da ThemePalette)
     public static final String THEME_DARK = "dark";
@@ -82,6 +83,24 @@ public class PrefsManager {
 
     public void setLoggingEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_LOGGING_ENABLED, enabled).apply();
+    }
+
+    /** Restituisce {@code true} se il cheat per sbloccare il caricamento PDF nella sezione AI è attivo. */
+    public boolean isCheatPdfEnabled() {
+        return prefs.getBoolean(KEY_CHEAT_PDF, false);
+    }
+
+    /** Attiva o disattiva il cheat che mostra il pulsante PDF nella sezione AI. */
+    public void setCheatPdfEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_CHEAT_PDF, enabled).apply();
+    }
+
+    /**
+     * Indica se il caricamento di documenti PDF nella sezione AI deve essere visibile:
+     * attivo solo se la Modalità Debug è accesa oppure il relativo cheat è abilitato.
+     */
+    public boolean isPdfUploadEnabled() {
+        return isDebugMode() || isCheatPdfEnabled();
     }
 
     public String getTheme() {
@@ -245,6 +264,7 @@ public class PrefsManager {
         sb.append("onboarding_done = ").append(isOnboardingCompleted()).append("\n");
         sb.append("debug_mode = ").append(isDebugMode()).append("\n");
         sb.append("logging_enabled = ").append(isLoggingEnabled()).append("\n");
+        sb.append("cheat_pdf_enabled = ").append(isCheatPdfEnabled()).append("\n");
         sb.append("app_theme = ").append(getTheme()).append("\n");
         sb.append("custom_accent_color = ").append(getCustomColor()).append("\n");
         sb.append("active_brand = ").append(getBrand()).append("\n");
@@ -281,6 +301,7 @@ public class PrefsManager {
         sb.append("auto_check_update=").append(isAutoCheckUpdate()).append("\n");
         sb.append("debug_mode=").append(isDebugMode()).append("\n");
         sb.append("logging_enabled=").append(isLoggingEnabled()).append("\n");
+        sb.append("cheat_pdf_enabled=").append(isCheatPdfEnabled()).append("\n");
         return sb.toString();
     }
 
@@ -367,6 +388,10 @@ public class PrefsManager {
                     break;
                 case "logging_enabled":
                     setLoggingEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                case "cheat_pdf_enabled":
+                    setCheatPdfEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
                     applied++;
                     break;
                 default:

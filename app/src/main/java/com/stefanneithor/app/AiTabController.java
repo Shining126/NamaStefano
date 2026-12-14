@@ -116,6 +116,12 @@ public class AiTabController {
         ThemePalette palette = host.getPalette();
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
+        boolean pdfAllowed = prefs.isPdfUploadEnabled();
+
+        // Se l'opzione PDF è stata disattivata, pulisce un eventuale PDF rimasto selezionato
+        if (!pdfAllowed && selectedInputUri != null && !selectedInputIsImage) {
+            clearSelectedInput();
+        }
 
         ScrollView scroll = new ScrollView(host);
         scroll.setFillViewport(true);
@@ -131,8 +137,9 @@ public class AiTabController {
             TextView warnTitle = ui.sectionTitle("API Key Gemini mancante");
             warnTitle.setTextColor(palette.danger);
             warnCard.addView(warnTitle);
-            warnCard.addView(ui.sectionSubtitle(
-                    "Prima di analizzare un PDF o una foto, inserisci la tua Gemini API Key nella sezione Impostazioni."));
+            warnCard.addView(ui.sectionSubtitle(pdfAllowed
+                    ? "Prima di analizzare un PDF o una foto, inserisci la tua Gemini API Key nella sezione Impostazioni."
+                    : "Prima di analizzare una foto, inserisci la tua Gemini API Key nella sezione Impostazioni."));
 
             Button goSettings = ui.createSecondaryButton("Vai a Impostazioni");
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -148,11 +155,15 @@ public class AiTabController {
 
         LinearLayout scanCard = ui.createCard();
         scanCard.addView(ui.sectionTitle(
-                isStockEmpty ? "Inizializza giacenza (PDF o Foto)" : "Aggiorna o inizializza giacenza"));
+                isStockEmpty
+                        ? (pdfAllowed ? "Inizializza giacenza (PDF o Foto)" : "Inizializza giacenza (Foto)")
+                        : "Aggiorna o inizializza giacenza"));
         scanCard.addView(ui.sectionSubtitle(
                 "Brand attivo: " + prefs.getBrand()
                         + "  •  Articoli in stock: " + currentDbCount
-                        + "\nCarica un PDF, scegli una foto dalla galleria oppure scatta direttamente una foto del foglio. Gli articoli con valore -1 vengono ignorati automaticamente."));
+                        + (pdfAllowed
+                        ? "\nCarica un PDF, scegli una foto dalla galleria oppure scatta direttamente una foto del foglio. Gli articoli con valore -1 vengono ignorati automaticamente."
+                        : "\nScegli una foto dalla galleria oppure scatta direttamente una foto del foglio. Gli articoli con valore -1 vengono ignorati automaticamente.")));
 
         LinearLayout fileBox = new LinearLayout(host);
         fileBox.setOrientation(LinearLayout.VERTICAL);
@@ -174,7 +185,7 @@ public class AiTabController {
             fileTv.setText(tipo + ":\n" + selectedInputName + sizeStr);
         } else {
             fileTv.setTextColor(palette.textSecondary);
-            fileTv.setText("Nessun PDF o foto selezionata.");
+            fileTv.setText(pdfAllowed ? "Nessun PDF o foto selezionata." : "Nessuna foto selezionata.");
         }
         fileBox.addView(fileTv);
 
@@ -197,15 +208,6 @@ public class AiTabController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         srLp.topMargin = ui.dp(12);
 
-        Button pickPdfBtn = ui.createSecondaryButton("PDF");
-        pickPdfBtn.setEnabled(!isAnalyzing);
-        pickPdfBtn.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/pdf");
-            host.startActivityForResult(intent, MainActivity.REQ_PICK_PDF);
-        });
-
         Button pickImgBtn = ui.createSecondaryButton("Foto");
         pickImgBtn.setEnabled(!isAnalyzing);
         pickImgBtn.setOnClickListener(v -> {
@@ -219,17 +221,31 @@ public class AiTabController {
         cameraBtn.setEnabled(!isAnalyzing);
         cameraBtn.setOnClickListener(v -> launchCameraCapture());
 
-        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        b1Lp.rightMargin = ui.dp(4);
-        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        b2Lp.leftMargin = ui.dp(4);
-        b2Lp.rightMargin = ui.dp(4);
-        LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        b3Lp.leftMargin = ui.dp(4);
+        // L'opzione PDF viene mostrata solo con Modalità Debug attiva oppure tramite Impostazioni avanzate -> Cheats
+        if (pdfAllowed) {
+            Button pickPdfBtn = ui.createSecondaryButton("PDF");
+            pickPdfBtn.setEnabled(!isAnalyzing);
+            pickPdfBtn.setOnClickListener(v -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("application/pdf");
+                host.startActivityForResult(intent, MainActivity.REQ_PICK_PDF);
+            });
 
-        sourceRow.addView(pickPdfBtn, b1Lp);
-        sourceRow.addView(pickImgBtn, b2Lp);
-        sourceRow.addView(cameraBtn, b3Lp);
+            LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            b1Lp.rightMargin = ui.dp(4);
+            LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            b2Lp.leftMargin = ui.dp(4);
+            b2Lp.rightMargin = ui.dp(4);
+            LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            b3Lp.leftMargin = ui.dp(4);
+
+            sourceRow.addView(pickPdfBtn, b1Lp);
+            sourceRow.addView(pickImgBtn, b2Lp);
+            sourceRow.addView(cameraBtn, b3Lp);
+        } else {
+            ui.addTwoButtons(sourceRow, pickImgBtn, cameraBtn);
+        }
         scanCard.addView(sourceRow, srLp);
 
         boolean canRun = (!isAnalyzing && selectedInputUri != null);

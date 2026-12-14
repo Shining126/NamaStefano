@@ -1,9 +1,13 @@
 {
-  "versionCode": 15,
-  "versionName": "1.9.5",
-  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v1.9.5/app-debug.apk",
-  "changelog": "• Nuova animazione di ingresso 3D al primo avvio: il logo dei diamanti prende profondità prospettica ruotando su 3 assi, si illumina di blu e la camera entra direttamente dentro il diamante zaffiro riempiendo lo schermo.\n• Nuova schermata di benvenuto e procedura guidata ridisegnata in stile Google Pixel (Material You), con forme organiche animate che compaiono, fluttuano e cambiano forma in tempo reale.\n• Rinnovato il wizard in 3 passaggi con indicatore di avanzamento a pillole, badge animati per ogni step, transizioni fluide e pulsanti pill in stile configurazione Pixel.",
+  "versionCode": 16,
+  "versionName": "1.9.6",
+  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v1.9.6/app-debug.apk",
+  "changelog": "• Semplificata la sezione AI: di default sono ora visibili solo le due opzioni fotografiche (Foto dalla galleria e Scatta) per un flusso più rapido e pulito.\n• Aggiunta la nuova sotto-sezione a scomparsa 'Cheats' dentro Impostazioni avanzate (chiusa di default) con l'interruttore per riabilitare il caricamento dei file PDF nella sezione AI.\n• L'opzione PDF torna visibile automaticamente anche quando la Modalità Debug è attiva.\n• Supporto alla nuova opzione Cheats anche nell'ispettore SharedPrefs (Debug) e nell'esportazione/importazione .conf.",
   "history": [
+    {
+      "version": "1.9.5",
+      "notes": "• Nuova animazione di ingresso 3D al primo avvio: il logo dei diamanti prende profondità prospettica ruotando su 3 assi, si illumina di blu e la camera entra direttamente dentro il diamante zaffiro riempiendo lo schermo.\n• Nuova schermata di benvenuto e procedura guidata ridisegnata in stile Google Pixel (Material You), con forme organiche animate che compaiono, fluttuano e cambiano forma in tempo reale.\n• Rinnovato il wizard in 3 passaggi con indicatore di avanzamento a pillole, badge animati per ogni step, transizioni fluide e pulsanti pill in stile configurazione Pixel."
+    },
     {
       "version": "1.9.4",
       "notes": "• Risolto il bug nella sezione AI per cui la foto o il PDF selezionato restavano visibili anche dopo il completamento del caricamento delle giacenze.\n• Aggiunta pulizia automatica dello stato di input e della cache temporanea della fotocamera al termine dell'inizializzazione o dell'aggiornamento stock."
