@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Logo diamante a dimensione piena usato nella schermata di Benvenuto del Wizard -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+
+        <path
+            android:fillColor="#B0B5BC"
+            android:pathData="M37.7,31.5 L52.35,31.5 L52.35,52.35 L31.5,52.35 L31.5,37.7 Q31.5,31.5 37.7,31.5 Z" />
+
+        <path
+            android:fillColor="#2563EB"
+            android:pathData="M55.65,31.5 L70.3,31.5 Q76.5,31.5 76.5,37.7 L76.5,52.35 L55.65,52.35 Z" />
+
+        <path
+            android:fillColor="#B0B5BC"
+            android:pathData="M55.65,55.65 L76.5,55.65 L76.5,70.3 Q76.5,76.5 70.3,76.5 L55.65,76.5 Z" />
+
+        <path
+            android:fillColor="#B0B5BC"
+            android:pathData="M31.5,55.65 L52.35,55.65 L52.35,76.5 L37.7,76.5 Q31.5,76.5 31.5,70.3 Z" />
+    </group>
+</vector>

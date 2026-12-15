@@ -16,6 +16,11 @@ captures/
 *.jks
 *.keystore
 *.conf
+keystore/
+keystore.properties
+
+# Local backups (not for GitHub)
+old-bd/
 
 # Built APK / AAB artifacts
 *.apk

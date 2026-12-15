@@ -4,38 +4,36 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Diamante Superiore (Platino) -->
-    <path
-        android:fillColor="#CBD5E1"
-        android:pathData="M54,23 L54,51 L44,37 Z" />
-    <path
-        android:fillColor="#94A3B8"
-        android:pathData="M54,23 L64,37 L54,51 Z" />
+    <!--
+        Logo Diamante a 4 quadranti (ispirazione 2023):
+        quadrato con angoli esterni arrotondati ruotato di 45° e diviso da una croce nitida;
+        3 quadranti grigi (Alto, Sinistra, Basso) e quadrante Destro blu zaffiro.
+    -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45"
+        android:scaleX="0.62"
+        android:scaleY="0.62">
 
-    <!-- Diamante Sinistro (Acciaio) -->
-    <path
-        android:fillColor="#94A3B8"
-        android:pathData="M40,40 L40,68 L30,54 Z" />
-    <path
-        android:fillColor="#64748B"
-        android:pathData="M40,40 L50,54 L40,68 Z" />
+        <!-- Quadrante Superiore (Grigio neutro, angolo esterno arrotondato in alto) -->
+        <path
+            android:fillColor="#B0B5BC"
+            android:pathData="M37.7,31.5 L52.35,31.5 L52.35,52.35 L31.5,52.35 L31.5,37.7 Q31.5,31.5 37.7,31.5 Z" />
 
-    <!-- Diamante Inferiore (Ardesia) -->
-    <path
-        android:fillColor="#64748B"
-        android:pathData="M54,57 L54,85 L44,71 Z" />
-    <path
-        android:fillColor="#475569"
-        android:pathData="M54,57 L64,71 L54,85 Z" />
+        <!-- Quadrante Destro (Blu Zaffiro, angolo esterno arrotondato a destra) -->
+        <path
+            android:fillColor="#2563EB"
+            android:pathData="M55.65,31.5 L70.3,31.5 Q76.5,31.5 76.5,37.7 L76.5,52.35 L55.65,52.35 Z" />
 
-    <!-- Diamante Destro (Blu Zaffiro moderno) -->
-    <path
-        android:fillColor="#3B82F6"
-        android:pathData="M68,40 L68,68 L58,54 Z" />
-    <path
-        android:fillColor="#1D4ED8"
-        android:pathData="M68,40 L78,54 L68,68 Z" />
-    <path
-        android:fillColor="#60A5FA"
-        android:pathData="M68,40 L68,54 L58,54 Z" />
+        <!-- Quadrante Inferiore (Grigio neutro, angolo esterno arrotondato in basso) -->
+        <path
+            android:fillColor="#B0B5BC"
+            android:pathData="M55.65,55.65 L76.5,55.65 L76.5,70.3 Q76.5,76.5 70.3,76.5 L55.65,76.5 Z" />
+
+        <!-- Quadrante Sinistro (Grigio neutro, angolo esterno arrotondato a sinistra) -->
+        <path
+            android:fillColor="#B0B5BC"
+            android:pathData="M31.5,55.65 L52.35,55.65 L52.35,76.5 L37.7,76.5 Q31.5,76.5 31.5,70.3 Z" />
+    </group>
 </vector>
