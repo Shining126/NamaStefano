@@ -93,8 +93,8 @@ public class GeminiClient {
                 String endpoint = ENDPOINT_BASE + model + ":generateContent";
                 conn = (HttpURLConnection) new URL(endpoint).openConnection();
                 conn.setRequestMethod("POST");
-                conn.setConnectTimeout(20000);
-                conn.setReadTimeout(mIdx == 0 ? 45000 : 90000);
+                conn.setConnectTimeout(25000);
+                conn.setReadTimeout(180000);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 conn.setRequestProperty("x-goog-api-key", safeKey);
@@ -235,6 +235,7 @@ public class GeminiClient {
                 }
                 if (!lower.contains("flash")) continue;
                 if (lower.contains("omni") || lower.contains("preview") || lower.contains("exp")
+                        || lower.equals("gemini-flash-latest")
                         || lower.contains("tts") || lower.contains("audio") || lower.contains("image")
                         || lower.contains("live") || lower.contains("embedding")
                         || lower.contains("thinking") || lower.contains("computer")) {
@@ -374,7 +375,7 @@ public class GeminiClient {
         responseSchema.put("items", itemSchema);
 
         JSONObject genConfig = new JSONObject();
-        genConfig.put("maxOutputTokens", 16384);
+        genConfig.put("maxOutputTokens", 32768);
         genConfig.put("responseMimeType", "application/json");
         genConfig.put("responseSchema", responseSchema);
 
