@@ -41,6 +41,7 @@ public class AppLogger {
     // Buffer in memoria per l'ispettore dati grezzi nella scheda Debug
     private static String lastGeminiDump = "Nessuna chiamata Gemini effettuata in questa sessione.";
     private static String lastUpdateDump = "Nessun controllo OTA effettuato in questa sessione.";
+    private static String lastSyncDump = "Nessuna chiamata DiamondSync effettuata in questa sessione.";
 
     /**
      * Inizializza la directory di log (preferendo lo storage esterno privato dell'app)
@@ -139,6 +140,26 @@ public class AppLogger {
     public static String getLastUpdateDump() {
         synchronized (LOCK) {
             return lastUpdateDump;
+        }
+    }
+
+    /** Salva in memoria metadati e risposta JSON grezza dell'ultima chiamata DiamondSync. */
+    public static void setLastSyncDump(String meta, String rawBody) {
+        synchronized (LOCK) {
+            String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+            StringBuilder sb = new StringBuilder();
+            sb.append("Timestamp: ").append(ts).append("\n");
+            if (meta != null && !meta.isEmpty()) sb.append(meta).append("\n");
+            if (rawBody != null && !rawBody.isEmpty()) {
+                sb.append("\n--- RISPOSTA GREZZA ---\n").append(rawBody);
+            }
+            lastSyncDump = sb.toString();
+        }
+    }
+
+    public static String getLastSyncDump() {
+        synchronized (LOCK) {
+            return lastSyncDump;
         }
     }
 

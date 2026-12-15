@@ -320,7 +320,8 @@ public class SettingsTabController {
             String plain = current.toString();
 
             if (tokens == null || tokens.length == 0) {
-                if (current instanceof Spannable) {
+                // TextView converte internamente SpannableString in SpannedString (che implementa Spanned, non Spannable)
+                if (current instanceof Spanned) {
                     tv.setText(plain);
                 }
                 return;
@@ -342,7 +343,7 @@ public class SettingsTabController {
             }
             if (span != null) {
                 tv.setText(span);
-            } else if (current instanceof Spannable) {
+            } else if (current instanceof Spanned) {
                 tv.setText(plain);
             }
         } else if (v instanceof ViewGroup) {
@@ -375,13 +376,12 @@ public class SettingsTabController {
         phLp.topMargin = ui.dp(12);
 
         int avatarBg = ThemePalette.safeParseColor(prefs.getUserAvatarColor(), "#2563EB");
-        int avatarFg = ThemePalette.contrastTextFor(avatarBg);
 
         final TextView avatarTv = new TextView(host);
         avatarTv.setText(prefs.getUserInitials());
         avatarTv.setTextSize(20);
         avatarTv.setTypeface(Typeface.DEFAULT_BOLD);
-        avatarTv.setTextColor(avatarFg);
+        avatarTv.setTextColor(Color.WHITE);
         avatarTv.setGravity(Gravity.CENTER);
         avatarTv.setBackground(ThemePalette.roundedRect(avatarBg, 0, 0, ui.dp(28)));
         profileHeader.addView(avatarTv, new LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)));
@@ -450,6 +450,7 @@ public class SettingsTabController {
             fullNameTv.setText(prefs.getUserFullName());
             AppLogger.ok("PROFILE", "Profilo utente aggiornato (" + prefs.getUserInitials() + ")");
             ui.toast("Profilo salvato");
+            host.getSyncController().pushProfileAsync();
         });
         card.addView(saveProfileBtn, spLp);
 
@@ -460,7 +461,10 @@ public class SettingsTabController {
         sepLp.bottomMargin = ui.dp(12);
         card.addView(sep, sepLp);
 
-        ui.populateBrandSelectorCard(card, host::renderActiveTab);
+        ui.populateBrandSelectorCard(card, () -> {
+            host.getSyncController().pushProfileAsync();
+            host.renderActiveTab();
+        });
         return card;
     }
 
@@ -509,7 +513,10 @@ public class SettingsTabController {
         sepLp.bottomMargin = ui.dp(10);
         body.addView(sep, sepLp);
 
-        ui.populateThemeSelectorCard(body, host::rebuildFullUi);
+        ui.populateThemeSelectorCard(body, () -> {
+            host.getSyncController().pushProfileAsync();
+            host.rebuildFullUi();
+        });
         styleCard.addView(body);
 
         headerRow.setOnClickListener(v -> {
@@ -736,11 +743,13 @@ public class SettingsTabController {
         body.addView(apiBox);
         advBlock.children.add(new SearchBlock(apiBox, "api key gemini google ai studio chiave"));
 
-        // --- Riquadro 2: DiamdSync (spostato in Impostazioni avanzate) ---
-        LinearLayout syncBox = buildDiamdSyncSubBox();
-        body.addView(syncBox);
-        advBlock.children.add(new SearchBlock(
-                syncBox, "diamdsync diamond sync server indirizzo username password accesso autentica login"));
+        // --- Riquadro 2: DiamdSync (in test: nascosto di default, visibile solo con Cheats o Debug Mode) ---
+        if (prefs.isSyncFeatureEnabled()) {
+            LinearLayout syncBox = buildDiamdSyncSubBox();
+            body.addView(syncBox);
+            advBlock.children.add(new SearchBlock(
+                    syncBox, "diamdsync diamond sync server indirizzo username password accesso autentica login"));
+        }
 
         // --- Riquadro 3: Configurazione (.conf) ---
         LinearLayout confBox = createSubBox(palette.border, 12);
@@ -841,7 +850,7 @@ public class SettingsTabController {
         debugBox.addView(debugCb, debugCbLp);
 
         debugBox.addView(ui.sectionSubtitle(
-                "Mostra il nastro rosso DEBUG in alto a destra e sblocca scheda Debug, PDF AI e Unit Test (3 tocchi sul titolo)."));
+                "Mostra il nastro rosso DEBUG in alto a destra e sblocca scheda Debug, PDF AI, server DiamondSync e Unit Test (3 tocchi sul titolo)."));
         body.addView(debugBox);
         advBlock.children.add(new SearchBlock(debugBox, "debug modalita banner unit test"));
 
@@ -929,83 +938,222 @@ public class SettingsTabController {
     }
 
     /**
-     * Costruisce il riquadro "DiamdSync" dentro Impostazioni avanzate per salvare localmente
-     * indirizzo server, username e password (connessione server predisposta per versioni future).
+     * Costruisce il riquadro "DiamdSync" dentro Impostazioni avanzate:
+     * <ul>
+     *   <li>se nessun server è ancora connesso, mostra solo il pulsante "+ Aggiungi server" che apre
+     *       il dialog di configurazione con test immediato;</li>
+     *   <li>solo dopo un test/login riuscito mostra la schermata completa con dettagli server,
+     *       sincronizzazione manuale, cambio server e disconnessione.</li>
+     * </ul>
      */
     private LinearLayout buildDiamdSyncSubBox() {
         ThemePalette palette = host.getPalette();
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
+        DiamondSyncController sync = host.getSyncController();
 
-        LinearLayout box = createSubBox(palette.border, 12);
+        boolean connected = prefs.isDiamdSyncAuthenticated();
+        LinearLayout box = createSubBox(connected ? palette.accent : palette.border, 12);
         box.addView(subBoxTitle("DiamdSync", palette.textPrimary));
-        box.addView(ui.sectionSubtitle(
-                "Inserisci indirizzo server, username e password per preparare la sincronizzazione. Le credenziali vengono salvate localmente."));
 
-        final EditText serverEt = ui.addLabeledField(box, "Indirizzo server", "https://sync.esempio.it");
-        serverEt.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
+        if (!connected) {
+            box.addView(ui.sectionSubtitle(
+                    "Modalità solo locale. Aggiungi un server DiamondSync per sincronizzare stock e snapshot tra più dispositivi."
+                            + (prefs.isDebugMode() ? "\n(Modalità Debug attiva: controllo HTTPS disattivato)" : "")));
+
+            Button addServerBtn = ui.createPrimaryButton("+ Aggiungi server");
+            LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            asLp.topMargin = ui.dp(10);
+            addServerBtn.setOnClickListener(v -> showAddServerDialog());
+            box.addView(addServerBtn, asLp);
+            return box;
+        }
+
+        // Schermata completa visibile SOLO dopo connessione verificata al server
+        long rev = prefs.getDiamdSyncLastRevision();
+        String statusLine = !sync.getLastSyncStatusText().isEmpty()
+                ? sync.getLastSyncStatusText()
+                : ("Connesso come " + prefs.getDiamdSyncUsername()
+                + (rev >= 0 ? ("  •  Revisione " + rev) : "  •  In attesa primo sync"));
+
+        TextView statusTv = new TextView(host);
+        statusTv.setText(statusLine);
+        statusTv.setTextSize(12.5f);
+        statusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        statusTv.setTextColor(palette.accent);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = ui.dp(6);
+        box.addView(statusTv, stLp);
+
+        box.addView(ui.sectionSubtitle(
+                "Server: " + prefs.getDiamdSyncServer()
+                        + "\nUtente: " + prefs.getDiamdSyncUsername()
+                        + (prefs.isDebugMode() ? "\nModalità Debug: controllo HTTPS disattivato" : "")));
+
+        LinearLayout syncRow = new LinearLayout(host);
+        syncRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srLp.topMargin = ui.dp(10);
+
+        Button syncNowBtn = ui.createPrimaryButton(sync.isBusy() ? "Sync..." : "Sincronizza ora");
+        syncNowBtn.setEnabled(!sync.isBusy());
+        syncNowBtn.setOnClickListener(v -> sync.syncNow(false));
+
+        Button editSrvBtn = ui.createSecondaryButton("Cambia server");
+        editSrvBtn.setEnabled(!sync.isBusy());
+        editSrvBtn.setOnClickListener(v -> showAddServerDialog());
+
+        ui.addTwoButtons(syncRow, syncNowBtn, editSrvBtn);
+        box.addView(syncRow, srLp);
+
+        Button logoutBtn = ui.createSecondaryButton("Disconnetti (torna a solo locale)");
+        logoutBtn.setTextColor(palette.danger);
+        logoutBtn.setEnabled(!sync.isBusy());
+        LinearLayout.LayoutParams loLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        loLp.topMargin = ui.dp(8);
+        logoutBtn.setOnClickListener(v -> sync.disconnect(host::renderActiveTab));
+        box.addView(logoutBtn, loLp);
+        return box;
+    }
+
+    /**
+     * Dialog "Aggiungi server DiamondSync": richiede URL server, username e password ed esegue
+     * subito il test live (/api/v1/health + /api/v1/auth/login) prima di salvare e sbloccare la vista completa.
+     */
+    private void showAddServerDialog() {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+        DiamondSyncController sync = host.getSyncController();
+
+        LinearLayout box = ui.createDialogContainer("Aggiungi server DiamondSync");
+
+        TextView intro = new TextView(host);
+        intro.setText(prefs.isDebugMode()
+                ? "Inserisci indirizzo server e credenziali. Verrà eseguito subito il test di connessione (Debug Mode: HTTPS opzionale)."
+                : "Inserisci indirizzo HTTPS del server e credenziali. Verrà eseguito subito il test di connessione.");
+        intro.setTextColor(palette.textSecondary);
+        intro.setTextSize(13);
+        box.addView(intro);
+
+        final EditText serverEt = ui.addLabeledField(box, "Indirizzo server",
+                prefs.isDebugMode() ? "http://10.0.2.2:8443 o https://..." : "https://sync.esempio.it");
         serverEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         serverEt.setText(prefs.getDiamdSyncServer());
 
         final EditText userEt = ui.addLabeledField(box, "Username", "Il tuo nome utente");
-        userEt.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
         userEt.setText(prefs.getDiamdSyncUsername());
 
         final EditText passEt = ui.addLabeledField(box, "Password", "••••••••");
-        passEt.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
         passEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         passEt.setText(prefs.getDiamdSyncPassword());
 
-        final TextView statusTv = new TextView(host);
-        statusTv.setTextSize(12);
-        statusTv.setTextColor(prefs.hasDiamdSyncSaved() ? palette.accent : palette.textSecondary);
-        statusTv.setText(prefs.hasDiamdSyncSaved()
-                ? "Accesso salvato localmente per " + prefs.getDiamdSyncUsername() + " (connessione server non ancora collegata)."
-                : "Nessun accesso salvato.");
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+        LinearLayout helperRow = new LinearLayout(host);
+        helperRow.setOrientation(LinearLayout.HORIZONTAL);
+        helperRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hrLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = ui.dp(10);
-        box.addView(statusTv, stLp);
+        hrLp.topMargin = ui.dp(8);
 
-        LinearLayout btnRow = new LinearLayout(host);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        brLp.topMargin = ui.dp(10);
+        TextView registerLink = new TextView(host);
+        registerLink.setText("Registrati sul portale ↗");
+        registerLink.setTextSize(12.5f);
+        registerLink.setTypeface(Typeface.DEFAULT_BOLD);
+        registerLink.setTextColor(palette.accent);
+        registerLink.setPaintFlags(registerLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        registerLink.setOnClickListener(v -> {
+            String base = serverEt.getText().toString().trim();
+            while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+            if (base.isEmpty()) {
+                ui.toast("Inserisci prima l'indirizzo del server.");
+                return;
+            }
+            try {
+                host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(base + "/register")));
+            } catch (Exception e) {
+                ui.toast("Impossibile aprire il browser.");
+            }
+        });
+        helperRow.addView(registerLink, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final boolean[] passVisible = {false};
-        Button togglePassBtn = ui.createSecondaryButton("Mostra");
-        togglePassBtn.setOnClickListener(v -> {
+        TextView togglePass = new TextView(host);
+        togglePass.setText("Mostra");
+        togglePass.setTextSize(12.5f);
+        togglePass.setTypeface(Typeface.DEFAULT_BOLD);
+        togglePass.setTextColor(palette.textSecondary);
+        togglePass.setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5));
+        togglePass.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(12)));
+        togglePass.setOnClickListener(v -> {
             passVisible[0] = !passVisible[0];
             passEt.setInputType(passVisible[0]
                     ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
                     : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
             passEt.setSelection(passEt.getText().length());
-            togglePassBtn.setText(passVisible[0] ? "Nascondi" : "Mostra");
+            togglePass.setText(passVisible[0] ? "Nascondi" : "Mostra");
+        });
+        helperRow.addView(togglePass);
+        box.addView(helperRow, hrLp);
+
+        final TextView liveStatusTv = new TextView(host);
+        liveStatusTv.setTextSize(12.5f);
+        liveStatusTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lsLp.topMargin = ui.dp(10);
+        box.addView(liveStatusTv, lsLp);
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        final Button cancelBtn = ui.createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+
+        final Button testConnectBtn = ui.createPrimaryButton("Testa e connetti");
+        testConnectBtn.setOnClickListener(v -> {
+            testConnectBtn.setEnabled(false);
+            cancelBtn.setEnabled(false);
+            testConnectBtn.setText("Test...");
+            liveStatusTv.setVisibility(View.VISIBLE);
+            liveStatusTv.setTextColor(palette.accent);
+
+            sync.testAndConnect(
+                    serverEt.getText().toString(),
+                    userEt.getText().toString(),
+                    passEt.getText().toString(),
+                    new DiamondSyncController.ConnectCallback() {
+                        @Override
+                        public void onStatus(String message) {
+                            liveStatusTv.setTextColor(palette.accent);
+                            liveStatusTv.setText(message);
+                        }
+
+                        @Override
+                        public void onSuccess(String summary) {
+                            dialog.dismiss();
+                            ui.toast("Server verificato e connesso!");
+                            host.renderActiveTab();
+                            sync.syncNow(false);
+                        }
+
+                        @Override
+                        public void onError(String errorMessage) {
+                            testConnectBtn.setEnabled(true);
+                            cancelBtn.setEnabled(true);
+                            testConnectBtn.setText("Testa e connetti");
+                            liveStatusTv.setTextColor(palette.danger);
+                            liveStatusTv.setText("Test fallito: " + errorMessage);
+                        }
+                    });
         });
 
-        Button authSaveBtn = ui.createPrimaryButton("Autentica e salva");
-        authSaveBtn.setOnClickListener(v -> {
-            String srv = serverEt.getText().toString().trim();
-            String usr = userEt.getText().toString().trim();
-            String pwd = passEt.getText().toString();
-
-            if (srv.isEmpty() || usr.isEmpty() || pwd.isEmpty()) {
-                ui.toast("Compila indirizzo server, username e password");
-                return;
-            }
-            prefs.setDiamdSyncServer(srv);
-            prefs.setDiamdSyncUsername(usr);
-            prefs.setDiamdSyncPassword(pwd);
-            statusTv.setTextColor(palette.accent);
-            statusTv.setText("Accesso salvato localmente per " + usr + " (connessione server non ancora collegata).");
-            AppLogger.ok("DIAMDSYNC", "Credenziali DiamdSync salvate localmente (server=" + srv + ", user=" + usr + ")");
-            ui.toast("Accesso DiamdSync salvato localmente");
-        });
-
-        ui.addTwoButtons(btnRow, togglePassBtn, authSaveBtn);
-        box.addView(btnRow, brLp);
-        return box;
+        ui.addTwoButtons(btnRow, cancelBtn, testConnectBtn);
+        box.addView(btnRow);
     }
 
     /** Crea un riquadro interno arrotondato standard per le sotto-sezioni delle Impostazioni avanzate. */
@@ -1054,11 +1202,25 @@ public class SettingsTabController {
         titleCol.addView(subBoxTitle("Cheats", palette.textPrimary));
 
         final TextView subTv = new TextView(host);
-        subTv.setText(prefs.isCheatPdfEnabled()
-                ? "Caricamento PDF sbloccato nella sezione AI"
-                : "Sblocchi extra e funzioni nascoste");
+        Runnable refreshCheatsSub = () -> {
+            boolean pdfOn = prefs.isCheatPdfEnabled();
+            boolean syncOn = prefs.isCheatSyncEnabled();
+            if (pdfOn && syncOn) {
+                subTv.setText("PDF AI e server DiamondSync sbloccati");
+                subTv.setTextColor(palette.accent);
+            } else if (pdfOn) {
+                subTv.setText("Caricamento PDF sbloccato nella sezione AI");
+                subTv.setTextColor(palette.accent);
+            } else if (syncOn) {
+                subTv.setText("Configurazione server DiamondSync sbloccata");
+                subTv.setTextColor(palette.accent);
+            } else {
+                subTv.setText("Sblocchi extra e funzioni in test");
+                subTv.setTextColor(palette.textSecondary);
+            }
+        };
         subTv.setTextSize(12);
-        subTv.setTextColor(prefs.isCheatPdfEnabled() ? palette.accent : palette.textSecondary);
+        refreshCheatsSub.run();
         titleCol.addView(subTv);
 
         headerRow.addView(titleCol, new LinearLayout.LayoutParams(
@@ -1095,16 +1257,41 @@ public class SettingsTabController {
         cheatPdfCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
             prefs.setCheatPdfEnabled(isChecked);
             AppLogger.i("CHEATS", "Caricamento PDF sezione AI " + (isChecked ? "ATTIVATO" : "DISATTIVATO"));
-            subTv.setText(isChecked
-                    ? "Caricamento PDF sbloccato nella sezione AI"
-                    : "Sblocchi extra e funzioni nascoste");
-            subTv.setTextColor(isChecked ? palette.accent : palette.textSecondary);
+            refreshCheatsSub.run();
             ui.toast(isChecked ? "Opzione PDF sbloccata nella sezione AI" : "Opzione PDF nascosta nella sezione AI");
         });
         cheatsBody.addView(cheatPdfCb);
 
         cheatsBody.addView(ui.sectionSubtitle(
                 "Mostra il pulsante PDF nella sezione AI (visibile automaticamente anche quando la Modalità Debug è attiva)."));
+
+        View sepSync = ui.dividerView();
+        LinearLayout.LayoutParams sepSyncLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1));
+        sepSyncLp.topMargin = ui.dp(10);
+        sepSyncLp.bottomMargin = ui.dp(8);
+        cheatsBody.addView(sepSync, sepSyncLp);
+
+        CheckBox cheatSyncCb = new CheckBox(host);
+        cheatSyncCb.setText("Abilita configurazione server DiamondSync (in test)");
+        cheatSyncCb.setTextColor(palette.textPrimary);
+        cheatSyncCb.setTextSize(13);
+        cheatSyncCb.setTypeface(Typeface.DEFAULT_BOLD);
+        cheatSyncCb.setChecked(prefs.isCheatSyncEnabled());
+        cheatSyncCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
+        cheatSyncCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.setCheatSyncEnabled(isChecked);
+            AppLogger.i("CHEATS", "Configurazione server DiamondSync " + (isChecked ? "ATTIVATA" : "DISATTIVATA"));
+            refreshCheatsSub.run();
+            ui.toast(isChecked
+                    ? "Sezione DiamdSync sbloccata in Impostazioni avanzate"
+                    : "Sezione DiamdSync nascosta (salvataggio solo locale)");
+            host.renderActiveTab();
+        });
+        cheatsBody.addView(cheatSyncCb);
+
+        cheatsBody.addView(ui.sectionSubtitle(
+                "Funzione sperimentale disattivata di default: mostra il riquadro DiamdSync in Impostazioni avanzate per collegare un server (attivo automaticamente in Modalità Debug)."));
 
         cheatsBox.addView(cheatsBody);
 
@@ -1114,7 +1301,7 @@ public class SettingsTabController {
             arrowTv.setText(cheatsExpanded ? "▾" : "▸");
         });
 
-        SearchBlock block = new SearchBlock(cheatsBox, "cheats pdf sblocco nascosto ai");
+        SearchBlock block = new SearchBlock(cheatsBox, "cheats pdf sblocco nascosto ai diamdsync diamond sync server test");
         block.onExpand = () -> {
             cheatsBody.setVisibility(View.VISIBLE);
             arrowTv.setText("▾");
@@ -1457,6 +1644,7 @@ public class SettingsTabController {
             AppLogger.ok("IMPORT", "Uniti " + importedItems.size() + " articoli da " + fileName);
             dialog.dismiss();
             ui.toast("Importati " + importedItems.size() + " articoli");
+            host.getSyncController().pushFullStock(false);
             host.switchToTab(MainActivity.TAB_STOCK);
         });
         box.addView(mergeBtn, lp1);
@@ -1472,6 +1660,7 @@ public class SettingsTabController {
             AppLogger.ok("IMPORT", "Stock sostituito con " + importedItems.size() + " articoli da " + fileName);
             dialog.dismiss();
             ui.toast("Stock sostituito con " + importedItems.size() + " articoli");
+            host.getSyncController().pushFullStock(false);
             host.switchToTab(MainActivity.TAB_STOCK);
         });
         box.addView(replaceBtn, lp2);

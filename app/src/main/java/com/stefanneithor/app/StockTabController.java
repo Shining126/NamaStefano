@@ -19,6 +19,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -70,12 +71,28 @@ public class StockTabController {
         topTools.setOrientation(LinearLayout.VERTICAL);
         topTools.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(8));
 
+        LinearLayout statsRow = new LinearLayout(host);
+        statsRow.setOrientation(LinearLayout.HORIZONTAL);
+        statsRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView statsTv = new TextView(host);
         statsTv.setText("Articoli: " + allItems.size() + "   •   Pezzi totali: " + totalPieces);
         statsTv.setTextColor(palette.textSecondary);
         statsTv.setTextSize(13);
         statsTv.setTypeface(Typeface.DEFAULT_BOLD);
-        topTools.addView(statsTv);
+        statsRow.addView(statsTv, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (host.getPrefs().isDiamdSyncAuthenticated()) {
+            Button syncBtn = ui.createCompactActionButton(
+                    host.getSyncController().isBusy() ? "Sync..." : "↻ Sync",
+                    palette.surfaceAlt,
+                    palette.accent);
+            syncBtn.setEnabled(!host.getSyncController().isBusy());
+            syncBtn.setOnClickListener(v -> host.getSyncController().syncNow(false));
+            statsRow.addView(syncBtn);
+        }
+        topTools.addView(statsRow);
 
         EditText searchInput = ui.createStyledEditText("Cerca modello, codice o colore...");
         searchInput.setText(stockSearchQuery);
@@ -386,10 +403,18 @@ public class StockTabController {
                 db.updateItem(updated);
                 selectedIds.clear();
                 ui.toast("Articolo aggiornato");
+                // Se l'utente ha cambiato codice/colore/memoria, elimina anche la vecchia chiave logica sul server
+                boolean keyChanged = !existing.codiceProdotto.equalsIgnoreCase(codice)
+                        || !existing.colore.equalsIgnoreCase(colore)
+                        || !existing.memoria.equalsIgnoreCase(mem);
+                host.getSyncController().pushIncrementalDiff(
+                        Collections.singletonList(updated),
+                        keyChanged ? Collections.singletonList(existing) : null);
             } else {
                 StockItem created = new StockItem(0, codice, nome, mem, colore, qty);
                 db.insertItem(created);
                 ui.toast("Articolo aggiunto");
+                host.getSyncController().pushIncrementalDiff(Collections.singletonList(created), null);
             }
 
             dialog.dismiss();
@@ -424,10 +449,12 @@ public class StockTabController {
         delBtn.setBackground(ThemePalette.roundedRect(palette.danger, 0, 0, ui.dp(10)));
         delBtn.setTextColor(Color.WHITE);
         delBtn.setOnClickListener(v -> {
+            List<StockItem> deletedItems = host.getDb().getItemsByIds(selectedIds);
             host.getDb().deleteByIds(selectedIds);
             selectedIds.clear();
             dialog.dismiss();
             ui.toast("Articoli eliminati");
+            host.getSyncController().pushIncrementalDiff(null, deletedItems);
             host.renderActiveTab();
         });
 

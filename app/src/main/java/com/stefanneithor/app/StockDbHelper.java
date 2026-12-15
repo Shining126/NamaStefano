@@ -213,6 +213,38 @@ public class StockDbHelper extends SQLiteOpenHelper {
     }
 
     /**
+     * Sostituisce atomicamente l'intero contenuto della tabella {@code stock} in un'unica transazione
+     * (usato durante il download completo dal server DiamondSync).
+     */
+    public void replaceAllItems(List<StockItem> items) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete(TABLE_STOCK, null, null);
+            if (items != null) {
+                for (StockItem item : items) {
+                    db.insert(TABLE_STOCK, null, toContentValues(item));
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** Restituisce gli articoli corrispondenti al set di ID SQLite fornito (usato prima di eliminarli per inviare il diff sync). */
+    public List<StockItem> getItemsByIds(Set<Long> ids) {
+        List<StockItem> result = new ArrayList<>();
+        if (ids == null || ids.isEmpty()) return result;
+        for (StockItem item : getAllItems()) {
+            if (ids.contains(item.id)) {
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
+    /**
      * Applica atomicamente le modifiche confermate dal confronto AI (nuovi inserimenti,
      * aggiornamenti quantità ed eliminazioni di articoli non più presenti).
      */

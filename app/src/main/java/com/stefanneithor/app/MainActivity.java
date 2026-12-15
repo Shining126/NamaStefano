@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
     private UnitTestTabController unitTestController;
     private SnapshotDialogHelper snapshotHelper;
     private UpdateController updateController;
+    private DiamondSyncController syncController;
 
     private int activeTab = TAB_STOCK;
     // Contatore per il triplo tap sul titolo "Diamond Stock IA" (apre Unit Test in Debug Mode)
@@ -128,6 +129,7 @@ public class MainActivity extends Activity {
             aiController.setPendingCameraFileName(restoredCameraFile);
             snapshotHelper = new SnapshotDialogHelper(this);
             updateController = new UpdateController(this);
+            syncController = new DiamondSyncController(this);
             settingsController = new SettingsTabController(this);
             debugController = new DebugTabController(this);
             unitTestController = new UnitTestTabController(this);
@@ -253,6 +255,7 @@ public class MainActivity extends Activity {
     SettingsTabController getSettingsController() { return settingsController; }
     SnapshotDialogHelper getSnapshotHelper() { return snapshotHelper; }
     UpdateController getUpdateController() { return updateController; }
+    DiamondSyncController getSyncController() { return syncController; }
     boolean isTabActive(int tab) { return activeTab == tab; }
 
     /** Ricalcola la {@link ThemePalette} corrente in base a tema e colore personalizzato salvati. */
@@ -276,6 +279,9 @@ public class MainActivity extends Activity {
         updateController.handleInstallCallback(getIntent());
         if (prefs.isAutoCheckUpdate() && !prefs.getUpdateUrl().isEmpty()) {
             updateController.checkForAppUpdate(true);
+        }
+        if (prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated()) {
+            syncController.syncNow(true);
         }
     }
 

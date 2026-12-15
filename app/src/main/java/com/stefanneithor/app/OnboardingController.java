@@ -46,9 +46,9 @@ import java.util.Random;
  *   <li><b>Schermata di Benvenuto</b>: sfondo blu gradiente con forme organiche animate ({@link PixelShapesView})
  *       e pulsante pill a tutta larghezza — raggiungibile anche direttamente dal tasto Indietro di Step 0
  *       senza ripetere l'animazione 3D;</li>
- *   <li><b>Wizard a 3 step in stile Pixel Expressive</b>: barra superiore con pulsante circolare Indietro
+ *   <li><b>Wizard a 6 step in stile Pixel Expressive</b>: barra superiore con pulsante circolare Indietro
  *       e icona centrata, grande titolo espressivo, forma centrale animata Material You e pulsanti pill
- *       a tutta larghezza (pieni e outlined) per Brand, Tema e Gemini API Key.</li>
+ *       a tutta larghezza (pieni e outlined) per Profilo, Brand, Tema, Privacy, Gemini API Key e DiamondSync.</li>
  * </ol>
  */
 public class OnboardingController {
@@ -346,15 +346,34 @@ public class OnboardingController {
         topArea.setGravity(Gravity.CENTER_HORIZONTAL);
         topArea.setPadding(ui.dp(28), ui.dp(28), ui.dp(28), 0);
 
+        PrefsManager prefs = host.getPrefs();
         TextView appPill = new TextView(host);
-        appPill.setText("DIAMOND STOCK IA");
+        appPill.setText(prefs.isDebugMode() ? "DIAMOND STOCK IA • DEBUG" : "DIAMOND STOCK IA");
         appPill.setTextSize(11);
         appPill.setTypeface(Typeface.DEFAULT_BOLD);
         appPill.setLetterSpacing(0.14f);
         appPill.setTextColor(Color.WHITE);
         appPill.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6));
         appPill.setBackground(ThemePalette.roundedRect(
-                Color.parseColor("#33FFFFFF"), Color.parseColor("#55FFFFFF"), ui.dp(1), ui.dp(20)));
+                prefs.isDebugMode() ? Color.parseColor("#66EF4444") : Color.parseColor("#33FFFFFF"),
+                prefs.isDebugMode() ? Color.parseColor("#CCF87171") : Color.parseColor("#55FFFFFF"),
+                ui.dp(1), ui.dp(20)));
+        // Tenendo premuto "DIAMOND STOCK IA" nella schermata di Benvenuto si attiva la Modalità Debug di base,
+        // sbloccando nel wizard anche lo step di configurazione del server DiamondSync (in test).
+        appPill.setLongClickable(true);
+        appPill.setOnLongClickListener(v -> {
+            if (!prefs.isDebugMode()) {
+                prefs.setDebugMode(true);
+                AppLogger.i("DEBUG", "Modalità Debug attivata da pressione prolungata su Benvenuto");
+                appPill.setText("DIAMOND STOCK IA • DEBUG");
+                appPill.setBackground(ThemePalette.roundedRect(
+                        Color.parseColor("#66EF4444"), Color.parseColor("#CCF87171"), ui.dp(1), ui.dp(20)));
+                ui.toast("Modalità Debug attivata: sezione server DiamondSync sbloccata nel wizard.");
+            } else {
+                ui.toast("Modalità Debug già attiva (sezione server DiamondSync visibile nel wizard).");
+            }
+            return true;
+        });
         topArea.addView(appPill);
         welcomeContent.addView(topArea);
 
@@ -456,12 +475,13 @@ public class OnboardingController {
     }
 
     /**
-     * Renderizza uno dei 5 passaggi del wizard in stile Google Pixel Material 3 Expressive:
+     * Renderizza uno dei 6 passaggi del wizard in stile Google Pixel Material 3 Expressive:
      * barra superiore con freccia circolare Indietro e icona centrata, grande titolo a sinistra,
      * forma organica animata al centro e pulsanti pill a tutta larghezza in basso.
      *
      * @param step       indice dello step (0 = Profilo Nome/Cognome, 1 = Brand,
-     *                   2 = Stile/Tema, 3 = Privacy Gemini, 4 = Gemini API Key).
+     *                   2 = Stile/Tema, 3 = Privacy Gemini, 4 = Gemini API Key,
+     *                   5 = DiamondSync / Salvataggio locale).
      * @param animateDir direzione transizione orizzontale (+1 avanti, -1 indietro, 0 nessuna animazione).
      */
     private void showOnboardingStep(int step, int animateDir) {
@@ -471,7 +491,12 @@ public class OnboardingController {
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
 
-        final int totalSteps = 5;
+        final boolean showSyncStep = prefs.isDebugMode();
+        final int totalSteps = showSyncStep ? 6 : 5;
+        if (step >= totalSteps) {
+            finishOnboarding();
+            return;
+        }
 
         LinearLayout shell = new LinearLayout(host);
         shell.setOrientation(LinearLayout.VERTICAL);
@@ -483,21 +508,24 @@ public class OnboardingController {
                 R.drawable.ic_stock,
                 R.drawable.ic_settings,
                 R.drawable.ic_ai,
-                R.drawable.ic_ai
+                R.drawable.ic_ai,
+                R.drawable.ic_stock
         };
         String[] titles = {
                 "Il tuo\nprofilo",
                 "Scegli il tuo\nbrand",
                 "Scegli lo stile\ndell'app",
                 "Privacy e\nGemini AI",
-                "Collega\nGemini AI"
+                "Collega\nGemini AI",
+                "Sincronizza con\nDiamondSync"
         };
         String[] subtitles = {
                 "Inserisci nome e cognome per personalizzare il tuo profilo e l'avatar con le tue iniziali.",
                 "Usato come contesto nell'analisi AI dei fogli giacenza. Potrai cambiarlo quando vuoi.",
                 "Prova i temi scuri, chiari o i 30 colori personalizzati con anteprima dal vivo.",
                 "Prima di collegare la tua API Key, leggi come vengono trattati i dati e come funzionano i limiti gratuiti Google.",
-                "Inserisci la tua API Key per analizzare foto e tabulati. Salvata solo sul telefono."
+                "Inserisci la tua API Key per analizzare foto e tabulati. Salvata solo sul telefono.",
+                "Collega un server DiamondSync per sincronizzare stock e snapshot tra dispositivi, oppure salva i dati solo localmente."
         };
 
         // 1) Barra superiore stile Pixel: pulsante circolare "←" a sinistra, icona step centrata, contatore a destra
@@ -572,8 +600,12 @@ public class OnboardingController {
         final EditText[] firstNameRef = new EditText[1];
         final EditText[] lastNameRef = new EditText[1];
         final EditText[] apiKeyRef = new EditText[1];
+        final EditText[] syncServerRef = new EditText[1];
+        final EditText[] syncUserRef = new EditText[1];
+        final EditText[] syncPassRef = new EditText[1];
+        final TextView[] syncStatusRef = new TextView[1];
         int heroShapeColor = softTonalColor(palette.accent, palette.isLight);
-        int heroShapeFg = ThemePalette.contrastTextFor(heroShapeColor);
+        int heroShapeFg = Color.WHITE;
 
         if (step == 0) {
             // STEP 0: Profilo utente (Nome + Cognome con anteprima live dell'avatar circolare)
@@ -618,7 +650,7 @@ public class OnboardingController {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             pcLp.topMargin = ui.dp(18);
             pageBody.addView(privacyCard, pcLp);
-        } else {
+        } else if (step == 4) {
             // STEP 4: Gemini API Key (opzionale)
             FrameLayout heroWrap = createExpressiveHero(ui.dp(136), heroShapeColor);
             ImageView aiIc = new ImageView(host);
@@ -686,6 +718,134 @@ public class OnboardingController {
             });
             helperRow.addView(toggleVis);
             pageBody.addView(helperRow, hrLp);
+        } else {
+            // STEP 5: Connessione a server DiamondSync con test live oppure salvataggio solo locale
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(92), heroShapeColor);
+            ImageView syncIc = new ImageView(host);
+            syncIc.setImageResource(R.drawable.ic_stock);
+            syncIc.setColorFilter(heroShapeFg);
+            FrameLayout.LayoutParams siLp = new FrameLayout.LayoutParams(ui.dp(32), ui.dp(32));
+            siLp.gravity = Gravity.CENTER;
+            heroWrap.addView(syncIc, siLp);
+
+            LinearLayout heroCenter = new LinearLayout(host);
+            heroCenter.setGravity(Gravity.CENTER);
+            heroCenter.setPadding(0, ui.dp(12), 0, ui.dp(14));
+            heroCenter.addView(heroWrap);
+            pageBody.addView(heroCenter);
+
+            String urlHint = prefs.isDebugMode()
+                    ? "http://10.0.2.2:8443 o https://..."
+                    : "https://sync.esempio.it";
+            EditText srvInput = ui.createStyledEditText(urlHint);
+            srvInput.setText(prefs.getDiamdSyncServer());
+            srvInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            srvInput.setPadding(ui.dp(16), ui.dp(13), ui.dp(16), ui.dp(13));
+            srvInput.setBackground(ThemePalette.roundedRect(
+                    palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
+            pageBody.addView(srvInput, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            syncServerRef[0] = srvInput;
+
+            EditText usrInput = ui.createStyledEditText("Username DiamondSync");
+            usrInput.setText(prefs.getDiamdSyncUsername());
+            usrInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            usrInput.setPadding(ui.dp(16), ui.dp(13), ui.dp(16), ui.dp(13));
+            usrInput.setBackground(ThemePalette.roundedRect(
+                    palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ulp.topMargin = ui.dp(10);
+            pageBody.addView(usrInput, ulp);
+            syncUserRef[0] = usrInput;
+
+            EditText pwdInput = ui.createStyledEditText("Password");
+            pwdInput.setText(prefs.getDiamdSyncPassword());
+            pwdInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            pwdInput.setPadding(ui.dp(16), ui.dp(13), ui.dp(16), ui.dp(13));
+            pwdInput.setBackground(ThemePalette.roundedRect(
+                    palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.topMargin = ui.dp(10);
+            pageBody.addView(pwdInput, plp);
+            syncPassRef[0] = pwdInput;
+
+            LinearLayout syncHelperRow = new LinearLayout(host);
+            syncHelperRow.setOrientation(LinearLayout.HORIZONTAL);
+            syncHelperRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams shrLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            shrLp.topMargin = ui.dp(10);
+
+            TextView regLink = new TextView(host);
+            regLink.setText("Registrati sul portale ↗");
+            regLink.setTextSize(13);
+            regLink.setTypeface(Typeface.DEFAULT_BOLD);
+            regLink.setTextColor(palette.accent);
+            regLink.setPaintFlags(regLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+            regLink.setOnClickListener(v -> {
+                String rawUrl = srvInput.getText().toString().trim();
+                if (rawUrl.isEmpty()) {
+                    ui.toast("Inserisci prima l'indirizzo del server DiamondSync.");
+                    return;
+                }
+                while (rawUrl.endsWith("/")) {
+                    rawUrl = rawUrl.substring(0, rawUrl.length() - 1);
+                }
+                if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
+                    rawUrl = "https://" + rawUrl;
+                }
+                try {
+                    host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl + "/register")));
+                } catch (Exception e) {
+                    ui.toast("Impossibile aprire il browser.");
+                }
+            });
+            syncHelperRow.addView(regLink, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final boolean[] pwdVisible = {false};
+            TextView togglePwd = new TextView(host);
+            togglePwd.setText("Mostra");
+            togglePwd.setTextSize(13);
+            togglePwd.setTypeface(Typeface.DEFAULT_BOLD);
+            togglePwd.setTextColor(palette.textSecondary);
+            togglePwd.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
+            togglePwd.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(16)));
+            togglePwd.setOnClickListener(v -> {
+                pwdVisible[0] = !pwdVisible[0];
+                pwdInput.setInputType(pwdVisible[0]
+                        ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                        : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                pwdInput.setSelection(pwdInput.getText().length());
+                togglePwd.setText(pwdVisible[0] ? "Nascondi" : "Mostra");
+            });
+            syncHelperRow.addView(togglePwd);
+            pageBody.addView(syncHelperRow, shrLp);
+
+            TextView liveStatusTv = new TextView(host);
+            liveStatusTv.setTextSize(12);
+            liveStatusTv.setLineSpacing(ui.dp(2), 1f);
+            liveStatusTv.setTextColor(palette.textSecondary);
+            liveStatusTv.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+            liveStatusTv.setBackground(ThemePalette.roundedRect(
+                    palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(14)));
+            liveStatusTv.setVisibility(View.GONE);
+            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            stLp.topMargin = ui.dp(12);
+            pageBody.addView(liveStatusTv, stLp);
+            syncStatusRef[0] = liveStatusTv;
+
+            TextView localHintTv = new TextView(host);
+            localHintTv.setText("Puoi collegare o cambiare server in qualsiasi momento da Impostazioni → Impostazioni avanzate → DiamdSync.");
+            localHintTv.setTextSize(12);
+            localHintTv.setTextColor(palette.textSecondary);
+            LinearLayout.LayoutParams lhLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lhLp.topMargin = ui.dp(12);
+            pageBody.addView(localHintTv, lhLp);
         }
 
         scroll.addView(pageBody);
@@ -730,26 +890,103 @@ public class OnboardingController {
             nextPill.setOnClickListener(v -> showOnboardingStep(step + 1, 1));
             bottomStack.addView(nextPill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        } else {
-            Button finishPill = createPixelFullPill("Completa configurazione", true);
-            finishPill.setOnClickListener(v -> {
+        } else if (step == 4) {
+            Button nextApiPill = createPixelFullPill(
+                    showSyncStep ? "Avanti" : "Completa configurazione", true);
+            nextApiPill.setOnClickListener(v -> {
                 if (apiKeyRef[0] != null) {
                     String entered = apiKeyRef[0].getText().toString().trim();
                     if (!entered.isEmpty()) {
                         prefs.setApiKey(entered);
                     }
                 }
-                finishOnboarding();
+                if (showSyncStep) {
+                    showOnboardingStep(5, 1);
+                } else {
+                    finishOnboarding();
+                }
             });
-            bottomStack.addView(finishPill, new LinearLayout.LayoutParams(
+            bottomStack.addView(nextApiPill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            Button skipPill = createPixelFullPill("Configura più tardi", false);
+            Button skipApiPill = createPixelFullPill("Configura più tardi", false);
             LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             skLp.topMargin = ui.dp(10);
-            skipPill.setOnClickListener(v -> finishOnboarding());
-            bottomStack.addView(skipPill, skLp);
+            skipApiPill.setOnClickListener(v -> {
+                if (showSyncStep) {
+                    showOnboardingStep(5, 1);
+                } else {
+                    finishOnboarding();
+                }
+            });
+            bottomStack.addView(skipApiPill, skLp);
+        } else {
+            Button connectPill = createPixelFullPill("Testa, connetti e completa", true);
+            Button localOnlyPill = createPixelFullPill("Salva solo localmente", false);
+
+            connectPill.setOnClickListener(v -> {
+                String srv = syncServerRef[0] != null ? syncServerRef[0].getText().toString().trim() : "";
+                String usr = syncUserRef[0] != null ? syncUserRef[0].getText().toString().trim() : "";
+                String pwd = syncPassRef[0] != null ? syncPassRef[0].getText().toString() : "";
+                TextView statusView = syncStatusRef[0];
+
+                connectPill.setEnabled(false);
+                connectPill.setAlpha(0.6f);
+                localOnlyPill.setEnabled(false);
+                localOnlyPill.setAlpha(0.6f);
+                if (statusView != null) {
+                    statusView.setVisibility(View.VISIBLE);
+                    statusView.setTextColor(palette.accent);
+                    statusView.setText("Test connessione al server in corso...");
+                }
+
+                host.getSyncController().testAndConnect(srv, usr, pwd, new DiamondSyncController.ConnectCallback() {
+                    @Override
+                    public void onStatus(String message) {
+                        if (statusView != null) {
+                            statusView.setVisibility(View.VISIBLE);
+                            statusView.setTextColor(palette.accent);
+                            statusView.setText(message);
+                        }
+                    }
+
+                    @Override
+                    public void onSuccess(String message) {
+                        if (statusView != null) {
+                            statusView.setVisibility(View.VISIBLE);
+                            statusView.setTextColor(Color.parseColor("#22C55E"));
+                            statusView.setText("✓ " + message);
+                        }
+                        ui.toast("Server DiamondSync collegato!");
+                        finishOnboarding();
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        connectPill.setEnabled(true);
+                        connectPill.setAlpha(1f);
+                        localOnlyPill.setEnabled(true);
+                        localOnlyPill.setAlpha(1f);
+                        if (statusView != null) {
+                            statusView.setVisibility(View.VISIBLE);
+                            statusView.setTextColor(Color.parseColor("#EF4444"));
+                            statusView.setText("✗ " + error);
+                        }
+                    }
+                });
+            });
+            bottomStack.addView(connectPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout.LayoutParams loLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            loLp.topMargin = ui.dp(10);
+            localOnlyPill.setOnClickListener(v -> {
+                prefs.clearDiamdSyncSession();
+                finishOnboarding();
+            });
+            bottomStack.addView(localOnlyPill, loLp);
         }
 
         shell.addView(bottomStack, new LinearLayout.LayoutParams(
@@ -986,13 +1223,12 @@ public class OnboardingController {
         wrap.setOrientation(LinearLayout.VERTICAL);
 
         int avatarBg = ThemePalette.safeParseColor(prefs.getUserAvatarColor(), "#2563EB");
-        int avatarFg = ThemePalette.contrastTextFor(avatarBg);
 
         final TextView avatarPreview = new TextView(host);
         avatarPreview.setText(prefs.getUserInitials());
         avatarPreview.setTextSize(30);
         avatarPreview.setTypeface(Typeface.DEFAULT_BOLD);
-        avatarPreview.setTextColor(avatarFg);
+        avatarPreview.setTextColor(Color.WHITE);
         avatarPreview.setGravity(Gravity.CENTER);
         avatarPreview.setBackground(ThemePalette.roundedRect(avatarBg, 0, 0, ui.dp(44)));
 

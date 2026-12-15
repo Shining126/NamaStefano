@@ -33,6 +33,7 @@ public class PrefsManager {
     private static final String KEY_DEBUG_MODE = "debug_mode";
     private static final String KEY_LOGGING_ENABLED = "logging_enabled";
     private static final String KEY_CHEAT_PDF = "cheat_pdf_enabled";
+    private static final String KEY_CHEAT_SYNC = "cheat_sync_enabled";
     private static final String KEY_USER_FIRST_NAME = "user_first_name";
     private static final String KEY_USER_LAST_NAME = "user_last_name";
     private static final String KEY_USER_AVATAR_COLOR = "user_avatar_color";
@@ -40,6 +41,9 @@ public class PrefsManager {
     private static final String KEY_DIAMDSYNC_SERVER = "diamdsync_server_url";
     private static final String KEY_DIAMDSYNC_USER = "diamdsync_username";
     private static final String KEY_DIAMDSYNC_PASS = "diamdsync_password";
+    private static final String KEY_DIAMDSYNC_TOKEN = "diamdsync_token";
+    private static final String KEY_DIAMDSYNC_TOKEN_EXPIRES = "diamdsync_token_expires_at";
+    private static final String KEY_DIAMDSYNC_LAST_REV = "diamdsync_last_revision";
 
     // Identificativi dei temi supportati (risolti in colori concreti da ThemePalette)
     public static final String THEME_DARK = "dark";
@@ -114,6 +118,24 @@ public class PrefsManager {
         return isDebugMode() || isCheatPdfEnabled();
     }
 
+    /** Restituisce {@code true} se il cheat per sbloccare la configurazione server DiamondSync è attivo. */
+    public boolean isCheatSyncEnabled() {
+        return prefs.getBoolean(KEY_CHEAT_SYNC, false);
+    }
+
+    /** Attiva o disattiva il cheat che mostra la configurazione server DiamondSync nelle Impostazioni avanzate. */
+    public void setCheatSyncEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_CHEAT_SYNC, enabled).apply();
+    }
+
+    /**
+     * Indica se la funzione server DiamondSync (ancora in test) è visibile e attiva:
+     * disattivata di default, sbloccabile dalla sezione Cheats oppure attivando la Modalità Debug.
+     */
+    public boolean isSyncFeatureEnabled() {
+        return isDebugMode() || isCheatSyncEnabled();
+    }
+
     // ==================== PROFILO UTENTE, AVATAR & PRIVACY ====================
 
     public String getUserFirstName() {
@@ -168,6 +190,13 @@ public class PrefsManager {
         return firstToken.isEmpty() ? "" : firstToken.substring(0, 1);
     }
 
+    /** Palette di colori saturi per l'avatar circolare (ottimo contrasto con iniziali sempre bianche). */
+    private static final String[] AVATAR_COLORS = {
+            "#DC2626", "#E11D48", "#DB2777", "#C026D3", "#9333EA", "#7C3AED",
+            "#4F46E5", "#2563EB", "#0284C7", "#0891B2", "#0D9488", "#059669",
+            "#16A34A", "#D97706", "#EA580C", "#B45309", "#475569"
+    };
+
     /**
      * Restituisce il colore esadecimale casuale assegnato all'avatar utente;
      * al primo accesso ne genera uno casuale dalla palette e lo salva in modo persistente.
@@ -177,7 +206,7 @@ public class PrefsManager {
         if (saved.matches("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")) {
             return saved;
         }
-        String picked = ThemePalette.CUSTOM_COLORS[new Random().nextInt(ThemePalette.CUSTOM_COLORS.length)];
+        String picked = AVATAR_COLORS[new Random().nextInt(AVATAR_COLORS.length)];
         prefs.edit().putString(KEY_USER_AVATAR_COLOR, picked).apply();
         return picked;
     }
@@ -228,6 +257,63 @@ public class PrefsManager {
 
     public boolean hasDiamdSyncSaved() {
         return !getDiamdSyncServer().isEmpty() && !getDiamdSyncUsername().isEmpty();
+    }
+
+    public String getDiamdSyncToken() {
+        return prefs.getString(KEY_DIAMDSYNC_TOKEN, "").trim();
+    }
+
+    public void setDiamdSyncToken(String token) {
+        prefs.edit().putString(KEY_DIAMDSYNC_TOKEN, token != null ? token.trim() : "").apply();
+    }
+
+    public long getDiamdSyncTokenExpiresAt() {
+        return prefs.getLong(KEY_DIAMDSYNC_TOKEN_EXPIRES, 0L);
+    }
+
+    public void setDiamdSyncTokenExpiresAt(long expiresAtMs) {
+        prefs.edit().putLong(KEY_DIAMDSYNC_TOKEN_EXPIRES, expiresAtMs).apply();
+    }
+
+    public long getDiamdSyncLastRevision() {
+        return prefs.getLong(KEY_DIAMDSYNC_LAST_REV, -1L);
+    }
+
+    public void setDiamdSyncLastRevision(long revision) {
+        prefs.edit().putLong(KEY_DIAMDSYNC_LAST_REV, revision).apply();
+    }
+
+    /** Restituisce {@code true} se è configurato un server DiamondSync con sessione Bearer attiva. */
+    public boolean isDiamdSyncAuthenticated() {
+        return !getDiamdSyncServer().isEmpty() && !getDiamdSyncToken().isEmpty();
+    }
+
+    /** Azzera il token Bearer, la scadenza e la revisione locale (usato su logout o cambio account). */
+    public void clearDiamdSyncSession() {
+        prefs.edit()
+                .remove(KEY_DIAMDSYNC_TOKEN)
+                .remove(KEY_DIAMDSYNC_TOKEN_EXPIRES)
+                .putLong(KEY_DIAMDSYNC_LAST_REV, -1L)
+                .apply();
+    }
+
+    public void setUserAvatarColor(String hexColor) {
+        if (hexColor != null && hexColor.matches("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")) {
+            prefs.edit().putString(KEY_USER_AVATAR_COLOR, hexColor).apply();
+        }
+    }
+
+    public void replaceCustomBrands(List<String> brands) {
+        List<String> clean = new ArrayList<>();
+        if (brands != null) {
+            for (String b : brands) {
+                String trimmed = b != null ? b.trim() : "";
+                if (!trimmed.isEmpty() && !isDefaultBrand(trimmed) && !containsIgnoreCase(clean, trimmed)) {
+                    clean.add(trimmed);
+                }
+            }
+        }
+        saveCustomBrands(clean);
     }
 
     public String getTheme() {
@@ -415,6 +501,7 @@ public class PrefsManager {
         sb.append("debug_mode = ").append(isDebugMode()).append("\n");
         sb.append("logging_enabled = ").append(isLoggingEnabled()).append("\n");
         sb.append("cheat_pdf_enabled = ").append(isCheatPdfEnabled()).append("\n");
+        sb.append("cheat_sync_enabled = ").append(isCheatSyncEnabled()).append("\n");
         sb.append("app_theme = ").append(getTheme()).append("\n");
         sb.append("custom_accent_color = ").append(getCustomColor()).append("\n");
         sb.append("active_brand = ").append(getBrand()).append("\n");
@@ -423,6 +510,8 @@ public class PrefsManager {
         sb.append("diamdsync_server_url = ").append(getDiamdSyncServer()).append("\n");
         sb.append("diamdsync_username = ").append(getDiamdSyncUsername()).append("\n");
         sb.append("diamdsync_password = ").append(getDiamdSyncPassword().isEmpty() ? "(vuota)" : "***").append("\n");
+        sb.append("diamdsync_token = ").append(getDiamdSyncToken().isEmpty() ? "(vuoto)" : "(presente)").append("\n");
+        sb.append("diamdsync_last_revision = ").append(getDiamdSyncLastRevision()).append("\n");
         sb.append("update_server_url = ").append(getUpdateUrl()).append("\n");
         sb.append("auto_check_update = ").append(isAutoCheckUpdate()).append("\n");
         return sb.toString();
@@ -455,6 +544,7 @@ public class PrefsManager {
         sb.append("debug_mode=").append(isDebugMode()).append("\n");
         sb.append("logging_enabled=").append(isLoggingEnabled()).append("\n");
         sb.append("cheat_pdf_enabled=").append(isCheatPdfEnabled()).append("\n");
+        sb.append("cheat_sync_enabled=").append(isCheatSyncEnabled()).append("\n");
         sb.append("user_first_name=").append(getUserFirstName()).append("\n");
         sb.append("user_last_name=").append(getUserLastName()).append("\n");
         sb.append("privacy_consent_accepted=").append(isPrivacyConsentAccepted()).append("\n");
@@ -550,6 +640,10 @@ public class PrefsManager {
                     break;
                 case "cheat_pdf_enabled":
                     setCheatPdfEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                case "cheat_sync_enabled":
+                    setCheatSyncEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
                     applied++;
                     break;
                 case "user_first_name":

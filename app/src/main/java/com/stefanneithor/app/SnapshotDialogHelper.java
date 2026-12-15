@@ -274,6 +274,7 @@ public class SnapshotDialogHelper {
             int restored = host.getDb().restoreSnapshot(snap.id);
             dialog.dismiss();
             ui.toast("Stock ripristinato (" + restored + " articoli)");
+            host.getSyncController().pushFullStock(false);
             host.switchToTab(MainActivity.TAB_STOCK);
         });
 

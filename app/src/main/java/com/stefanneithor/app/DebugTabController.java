@@ -121,6 +121,14 @@ public class DebugTabController {
 
         ui.addTwoButtons(rawRow2, rawPrefsBtn, rawDbBtn);
         rawCard.addView(rawRow2, rr2Lp);
+
+        Button rawSyncBtn = ui.createSecondaryButton("DiamondSync JSON (ultima risposta)");
+        LinearLayout.LayoutParams rsbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rsbLp.topMargin = ui.dp(8);
+        rawSyncBtn.setOnClickListener(v -> ui.showRawTextDialog(
+                "Ultima chiamata DiamondSync (grezzo)", AppLogger.getLastSyncDump(), "DiamondSyncRaw"));
+        rawCard.addView(rawSyncBtn, rsbLp);
         col.addView(rawCard);
 
         // 3) Console file di log sul telefono
@@ -197,6 +205,11 @@ public class DebugTabController {
         addActionBtn(forceCard, "Forza controllo aggiornamenti OTA", false, v -> {
             AppLogger.i("DEBUG", "Controllo OTA forzato dalla scheda Debug");
             host.getUpdateController().checkForAppUpdate(false);
+        });
+
+        addActionBtn(forceCard, "Test /api/v1/health (DiamondSync)", false, v -> {
+            AppLogger.i("DEBUG", "Health check DiamondSync forzato dalla scheda Debug");
+            host.getSyncController().testServerHealth();
         });
 
         // Vecchio pulsante corretto: riproduce SOLO l'animazione 3D iniziale e rientra subito nell'app

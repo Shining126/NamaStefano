@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Consente al layer OS di non bloccare a priori le chiamate HTTP locali:
+    l'obbligo HTTPS viene applicato dinamicamente a runtime in DiamondSyncClient
+    (attivo di default e disattivato solo quando la Modalità Debug è accesa).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1008,11 +1008,21 @@ public class AiTabController {
             }
         }
 
+        List<StockItem> deletedItems = db.getItemsByIds(toDeleteIds);
         db.applyDiff(toInsert, toUpdate, toDeleteIds);
 
         String label = selectedInputIsImage ? "Aggiornamento Foto" : "Aggiornamento PDF";
-        db.saveSnapshot(label, brand,
-                selectedInputName != null ? selectedInputName : "", db.getAllItems());
+        String sourceFile = selectedInputName != null ? selectedInputName : "";
+        List<StockItem> postAll = db.getAllItems();
+        long snapTime = System.currentTimeMillis();
+        db.saveSnapshot(label, brand, sourceFile, postAll);
+
+        // Sincronizza diff incrementale + snapshot sul server DiamondSync se autenticato
+        List<StockItem> upsertItems = new ArrayList<>();
+        if (toInsert != null) upsertItems.addAll(toInsert);
+        if (toUpdate != null) upsertItems.addAll(toUpdate);
+        host.getSyncController().pushIncrementalDiff(upsertItems, deletedItems);
+        host.getSyncController().pushSnapshotAsync(snapTime, label, brand, sourceFile, postAll);
 
         clearSelectedInput();
         lastAiStatus = "";
@@ -1122,8 +1132,13 @@ public class AiTabController {
             db.upsertAll(items);
 
             String label = selectedInputIsImage ? "Inizializzazione Foto" : "Inizializzazione PDF";
-            db.saveSnapshot(label, brand,
-                    selectedInputName != null ? selectedInputName : "", db.getAllItems());
+            String sourceFile = selectedInputName != null ? selectedInputName : "";
+            List<StockItem> postAll = db.getAllItems();
+            long snapTime = System.currentTimeMillis();
+            db.saveSnapshot(label, brand, sourceFile, postAll);
+
+            host.getSyncController().pushFullStock(false);
+            host.getSyncController().pushSnapshotAsync(snapTime, label, brand, sourceFile, postAll);
 
             clearSelectedInput();
             lastAiStatus = "";
