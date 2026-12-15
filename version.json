@@ -1,7 +1,7 @@
 {
   "versionCode": 19,
   "versionName": "1.9.9",
-  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v1.9.9/NamaStefano1.9.9.apk",
+  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/V1.9.9/NamaStefano1.9.9.apk",
   "changelog": "• Integrazione completa del server DiamondSync: login Bearer JWT con rinnovo automatico, sincronizzazione multi-dispositivo di stock (diff incrementali e sostituzione completa), snapshot e profilo utente, con gestione guidata dei conflitti di revisione (409).\n• Controllo HTTPS/TLS disattivato automaticamente in Modalità Debug per test su rete locale (HTTP o certificati self-signed), restando obbligatorio in modalità normale.\n• Nuovo flusso '+ Aggiungi server' in Impostazioni avanzate → DiamdSync: mostra solo il pulsante finché non c'è un server connesso, esegue subito il test live (/api/v1/health + login) e apre il pannello completo solo dopo verifica riuscita.\n• Nuovo step nel Wizard iniziale (6/6) per collegare subito un server DiamondSync con test in tempo reale oppure scegliere di salvare i dati solo localmente.\n• Fix ricerca nelle Impostazioni: l'evidenziazione delle parole cercate viene ora rimossa correttamente appena si cancella il testo dalla barra di ricerca.",
   "history": [
     {
