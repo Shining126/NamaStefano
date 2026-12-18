@@ -144,6 +144,18 @@ public class PrefsManager {
         return prefs.getString(KEY_USER_LAST_NAME, "").trim();
     }
 
+    /**
+     * Restituisce il cognome inserito dall'utente oppure, se lasciato vuoto (opzionale) ma
+     * esiste almeno il nome, il brand attivo convertito in MAIUSCOLO.
+     */
+    public String getEffectiveUserLastName() {
+        String saved = getUserLastName();
+        if (!saved.isEmpty()) return saved;
+        if (getUserFirstName().isEmpty()) return "";
+        String brand = getBrand();
+        return brand.isEmpty() ? "" : brand.toUpperCase(Locale.ROOT);
+    }
+
     public void setUserLastName(String lastName) {
         prefs.edit().putString(KEY_USER_LAST_NAME, lastName != null ? lastName.trim() : "").apply();
     }
@@ -156,22 +168,26 @@ public class PrefsManager {
         prefs.edit().putString(KEY_USER_EMAIL, email != null ? email.trim() : "").apply();
     }
 
-    /** Restituisce il nome completo dell'utente oppure un segnaposto se non ancora configurato. */
+    /** Restituisce il nome completo dell'utente (usando il brand in MAIUSCOLO come cognome se opzionale/vuoto). */
     public String getUserFullName() {
         String f = getUserFirstName();
-        String l = getUserLastName();
-        if (f.isEmpty() && l.isEmpty()) return "Profilo non configurato";
-        if (f.isEmpty()) return l;
-        if (l.isEmpty()) return f;
-        return f + " " + l;
+        String rawL = getUserLastName();
+        if (f.isEmpty() && rawL.isEmpty()) return "Profilo non configurato";
+        String effL = getEffectiveUserLastName();
+        if (f.isEmpty()) return effL;
+        if (effL.isEmpty()) return f;
+        return f + " " + effL;
     }
 
     /**
      * Calcola le iniziali per l'avatar circolare usando SOLO la prima parola del nome
-     * (ignorando eventuali secondi nomi) e la prima parola del cognome.
+     * (ignorando eventuali secondi nomi) e la prima parola del cognome effettivo (o brand in maiuscolo).
      */
     public String getUserInitials() {
-        return computeInitials(getUserFirstName(), getUserLastName());
+        String first = getUserFirstName();
+        String last = getUserLastName();
+        if (first.isEmpty() && last.isEmpty()) return "?";
+        return computeInitials(first, getEffectiveUserLastName());
     }
 
     /** Utility statica per calcolare le iniziali in anteprima live (primo nome + cognome). */
@@ -281,8 +297,7 @@ public class PrefsManager {
      */
     public boolean needsProfileOrPrivacyMigration() {
         return !isPrivacyConsentAccepted()
-                || getUserFirstName().isEmpty()
-                || getUserLastName().isEmpty();
+                || getUserFirstName().isEmpty();
     }
 
     // ==================== DIAMOND SYNC SYSTEM (ACCOUNT & SINCRONIZZAZIONE) ====================
@@ -617,7 +632,7 @@ public class PrefsManager {
                 palArr.put(h);
             }
             obj.put("first_name", getUserFirstName());
-            obj.put("last_name", getUserLastName());
+            obj.put("last_name", getEffectiveUserLastName());
             obj.put("email", getUserEmail());
             obj.put("avatar_seed", avatarSeed);
             obj.put("avatar_color", avatarHex);

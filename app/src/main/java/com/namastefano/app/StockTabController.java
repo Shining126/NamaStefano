@@ -475,8 +475,17 @@ public class StockTabController {
             }
 
             if (isEdit) {
+                int oldQty = existing.quantita != null ? existing.quantita : 0;
                 StockItem updated = new StockItem(existing.id, codice, nome, mem, colore, qty);
                 db.updateItem(updated);
+                if (oldQty != qty) {
+                    List<StockDbHelper.DiffChangeItem> ch = Collections.singletonList(
+                            new StockDbHelper.DiffChangeItem(
+                                    qty > oldQty ? "INCREASE" : "DECREASE",
+                                    codice, nome, mem, colore, oldQty, qty));
+                    db.saveDiffEvent(System.currentTimeMillis(), "MANUAL", "Modifica manuale",
+                            host.getPrefs().getBrand(), "", ch);
+                }
                 selectedIds.clear();
                 ui.toast("Articolo aggiornato");
                 // Se l'utente ha cambiato codice/colore/memoria, elimina anche la vecchia chiave logica sul server
@@ -489,6 +498,10 @@ public class StockTabController {
             } else {
                 StockItem created = new StockItem(0, codice, nome, mem, colore, qty);
                 db.insertItem(created);
+                List<StockDbHelper.DiffChangeItem> ch = Collections.singletonList(
+                        new StockDbHelper.DiffChangeItem("NEW_ITEM", codice, nome, mem, colore, 0, qty));
+                db.saveDiffEvent(System.currentTimeMillis(), "MANUAL", "Aggiunta manuale",
+                        host.getPrefs().getBrand(), "", ch);
                 ui.toast("Articolo aggiunto");
                 host.getSyncController().pushIncrementalDiff(Collections.singletonList(created), null);
             }
@@ -527,6 +540,16 @@ public class StockTabController {
         delBtn.setOnClickListener(v -> {
             List<StockItem> deletedItems = host.getDb().getItemsByIds(selectedIds);
             host.getDb().deleteByIds(selectedIds);
+            if (!deletedItems.isEmpty()) {
+                List<StockDbHelper.DiffChangeItem> ch = new ArrayList<>();
+                for (StockItem del : deletedItems) {
+                    int oldQ = del.quantita != null ? del.quantita : 0;
+                    ch.add(new StockDbHelper.DiffChangeItem(
+                            "REMOVED", del.codiceProdotto, del.nomeTelefono, del.memoria, del.colore, oldQ, 0));
+                }
+                host.getDb().saveDiffEvent(System.currentTimeMillis(), "MANUAL", "Eliminazione manuale",
+                        host.getPrefs().getBrand(), "", ch);
+            }
             selectedIds.clear();
             dialog.dismiss();
             ui.toast("Articoli eliminati");

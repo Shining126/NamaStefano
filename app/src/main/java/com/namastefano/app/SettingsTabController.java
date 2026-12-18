@@ -462,7 +462,7 @@ public class SettingsTabController {
         fnLp.rightMargin = ui.dp(6);
         fieldsRow.addView(firstNameEt, fnLp);
 
-        final EditText lastNameEt = ui.createStyledEditText("Cognome (es. Rossi)");
+        final EditText lastNameEt = ui.createStyledEditText("Cognome (opzionale)");
         lastNameEt.setText(prefs.getUserLastName());
         LinearLayout.LayoutParams lnLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -491,8 +491,8 @@ public class SettingsTabController {
         saveProfileBtn.setOnClickListener(v -> {
             String f = firstNameEt.getText().toString().trim();
             String l = lastNameEt.getText().toString().trim();
-            if (f.isEmpty() || l.isEmpty()) {
-                ui.toast("Inserisci sia il nome che il cognome");
+            if (f.isEmpty()) {
+                ui.toast("Inserisci almeno il nome");
                 return;
             }
             String em = "";

@@ -1,6 +1,8 @@
 package com.namastefano.app;
 
+import android.Manifest;
 import android.app.AlertDialog;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -249,6 +251,23 @@ public class DebugTabController {
         testCard.addView(ui.sectionTitle("Test & Simulazioni"));
         testCard.addView(ui.sectionSubtitle(
                 "Strumenti dedicati ai test: dati fittizi in database, errori simulati e verifica crash handler."));
+
+        addActionBtn(testCard, "Test notifica avanzamento AI", false, v -> {
+            if (Build.VERSION.SDK_INT >= 33
+                    && host.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                host.requestPermissions(
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        MainActivity.REQ_POST_NOTIFICATIONS);
+                ui.toast("Concedi il permesso notifiche e riprova il test.");
+                return;
+            }
+            if (GeminiAnalysisService.startNotificationTest(host)) {
+                ui.toast("Notifica di test avviata (controlla la tendina)");
+            } else {
+                ui.toast("Un'analisi è già in corso.");
+            }
+        });
 
         addActionBtn(testCard, "Inserisci 2 articoli finti di test", false, v -> {
             String ts = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());

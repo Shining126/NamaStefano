@@ -339,7 +339,7 @@ public class DiamondSyncController {
 
                 // Fase 2: registrazione in-app (/api/v1/auth/register)
                 DiamondSyncClient.ApiResult regRes = client.register(
-                        cleanEmail, safePass, prefs.getUserFirstName(), prefs.getUserLastName());
+                        cleanEmail, safePass, prefs.getUserFirstName(), prefs.getEffectiveUserLastName());
                 if (!regRes.isOk()) {
                     String err = formatApiError(regRes);
                     AppLogger.w("DIAMDSYNC", "Registrazione fallita (" + regRes.statusCode + " / "

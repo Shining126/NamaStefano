@@ -15,16 +15,14 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 
 /**
- * Vista animata 3D realistica su {@link Canvas} (proiezione prospettica pura, zero librerie esterne):
+ * Vista animata 3D su {@link Canvas} (proiezione prospettica pura, zero librerie esterne):
  * <ol>
- *   <li><b>Apparizione</b>: il logo diamante a 4 quadranti arrotondati (3 grigi + 1 blu a destra)
+ *   <li><b>Apparizione</b>: il logo diamante grande e nitido (3 quadranti platino + 1 blu zaffiro a destra)
  *       emerge su sfondo ossidiana;</li>
- *   <li><b>Rotazione 3D verso destra</b>: il logo ruota di lato ({@code rotY: 0° -> +58° -> +84°}) senza mai
- *       tornare dritto: il quadrante blu destro si estrude verso destra come un palazzo di vetro blu a più piani;</li>
- *   <li><b>Ingresso laterale nel palazzo</b>: la camera si avvicina ed entra direttamente <b>di lato</b>
- *       attraverso la vetrata azzurra tra i piani luminosi tutti blu;</li>
- *   <li><b>Traslucenza cristallina</b>: un velo blu traslucido avvolge lo schermo lasciando affiorare
- *       la schermata Benvenuto che avvia il Wizard.</li>
+ *   <li><b>Rotazione 3D verso destra</b>: il logo ruota di lato estrudendo piani di vetro blu molto
+ *       <b>sottili nello spessore</b> ma mantenendo l'intera grandezza maestosa del diamante;</li>
+ *   <li><b>Ingresso laterale nel 1° piano</b>: la camera entra di lato nel primo piano della vetrata blu;</li>
+ *   <li><b>Traslucenza cristallina</b>: un velo blu traslucido sfuma dolcemente sulla schermata Benvenuto.</li>
  * </ol>
  */
 public class DiamondTowerIntroView extends View {
@@ -35,17 +33,17 @@ public class DiamondTowerIntroView extends View {
         void onFinished();
     }
 
-    // Geometria del logo 2023 in coordinate locali [-1..+1] (ruotate +45°)
-    private static final float HALF_EXTENT = 1.0f;
-    private static final float HALF_GAP = 0.074f;
-    private static final float CORNER_RADIUS = 0.275f;
+    // Geometria grande e ben proporzionata del diamante in coordinate locali (ruotate +45°)
+    private static final float HALF_EXTENT = 1.12f;
+    private static final float HALF_GAP = 0.082f;
+    private static final float CORNER_RADIUS = 0.305f;
     private static final int ARC_SEGMENTS = 7;
 
-    // Parametri architettonici del palazzo compatto (5 piani: corto, ben proporzionato e visibile interamente)
+    // Spessore fine tra i piani del palazzo di vetro (5 piani sottili e nitidi)
     private static final int FLOOR_COUNT = 5;
-    private static final float FLOOR_SPACING = 0.44f;
+    private static final float FLOOR_SPACING = 0.24f;
 
-    // Colori coordinati con la schermata Benvenuto
+    // Colori coordinati con la schermata Benvenuto e con l'icona Studio
     private static final int BG_OBSIDIAN = Color.parseColor("#04070F");
     private static final int BLUE_TOP = Color.parseColor("#1E40AF");
     private static final int BLUE_MID = Color.parseColor("#2563EB");
@@ -90,7 +88,6 @@ public class DiamondTowerIntroView extends View {
         glowPaint.setStyle(Paint.Style.FILL);
         veilPaint.setStyle(Paint.Style.FILL);
 
-        // 0 = Alto (grigio), 1 = Sinistra (grigio), 2 = Basso (grigio), 3 = Destro (blu zaffiro)
         buildQuadrant(0, -HALF_EXTENT, -HALF_GAP, -HALF_EXTENT, -HALF_GAP, 0);
         buildQuadrant(1, -HALF_EXTENT, -HALF_GAP, HALF_GAP, HALF_EXTENT, 3);
         buildQuadrant(2, HALF_GAP, HALF_EXTENT, HALF_GAP, HALF_EXTENT, 2);
@@ -154,7 +151,7 @@ public class DiamondTowerIntroView extends View {
         quadY[idx] = ys;
     }
 
-    /** Avvia la sequenza animata 3D con ingresso profondo nel 1º piano del palazzo blu (~3,55 secondi). */
+    /** Avvia la sequenza animata 3D con ingresso fluido nel 1º piano del palazzo blu (~3,55 secondi). */
     public void start(Listener listener) {
         cancel();
         this.listener = listener;
@@ -225,21 +222,21 @@ public class DiamondTowerIntroView extends View {
 
         float cx = w * 0.5f;
         float cy = h * 0.5f;
-        float focal = Math.min(w, h) * 0.96f;
+        float focal = Math.min(w, h) * 1.04f;
         float t = progress;
 
         // 1) Sfondo ossidiana profondo + alone zaffiro atmosferico
         canvas.drawColor(BG_OBSIDIAN);
 
         float appearT = clamp01(t / 0.20f);
-        float appearScale = 0.74f + 0.26f * easeOutBack(appearT);
+        float appearScale = 0.76f + 0.24f * easeOutBack(appearT);
         float appearAlpha = smoothstep(0f, 0.15f, t);
 
-        // Fase 2: rotazione continua di lato (+Y positivo: il palazzo si estende a DESTRA, mai sui grigi)
+        // Fase 2: rotazione laterale (+Y positivo) con estrusione a piani sottili
         float sideTurnT = easeInOutCubic(clamp01((t - 0.16f) / 0.34f));
         float extrudeT = easeInOutCubic(clamp01((t - 0.20f) / 0.30f));
 
-        // Fase 3: prosegue di lato (+54° -> +76°) ed ENTRA IN PROFONDITÀ nel 1º PIANO del palazzo blu!
+        // Fase 3: ingresso profondo nel 1° PIANO del palazzo blu (mantenendo la grandezza piena!)
         float enterT = clamp01((t - 0.46f) / 0.48f);
         float enterEase = easeInCubic(enterT);
         float enterSmooth = easeInOutCubic(enterT);
@@ -248,26 +245,25 @@ public class DiamondTowerIntroView extends View {
         float rotXDeg = lerp(0f, 10f, sideTurnT) - lerp(0f, 7f, enterSmooth);
         float rotZDeg = lerp(0f, -4f, sideTurnT) + lerp(0f, 4f, enterSmooth);
 
-        // Bersaglio di ingresso: centro del PRIMO PIANO del palazzo blu (tra z=0 e z=FLOOR_SPACING)
+        // Bersaglio: centro del PRIMO PIANO (sottile, tra z=0 e z=FLOOR_SPACING)
         float firstFloorZ = (FLOOR_SPACING * 0.52f) * extrudeT;
         rotatePoint(rightCenterX * appearScale, 0f, firstFloorZ, rotXDeg, rotYDeg, rotZDeg, tmpRot);
         float targetFirstX = tmpRot[0];
         float targetFirstY = tmpRot[1];
         float targetFirstZ = tmpRot[2];
 
-        // La camera supera la vetrata esterna ed entra fisicamente DENTRO il 1º piano (+0.85 oltre il centro!)
         float trackSide = easeInOutCubic(clamp01((t - 0.28f) / 0.38f));
         float camX = lerp(0f, targetFirstX, trackSide);
         float camY = lerp(0f, targetFirstY, trackSide);
-        float camStartZ = -5.8f;
-        float camEndZ = targetFirstZ + 0.85f;
-        float camZ = lerp(camStartZ, camStartZ + 0.70f, sideTurnT)
-                + lerp(0f, (camEndZ - (camStartZ + 0.70f)), enterEase);
+        float camStartZ = -5.5f;
+        float camEndZ = targetFirstZ + 0.78f;
+        float camZ = lerp(camStartZ, camStartZ + 0.68f, sideTurnT)
+                + lerp(0f, (camEndZ - (camStartZ + 0.68f)), enterEase);
 
-        // Alone luminoso blu che si intensifica mentre superiamo la vetrata entrando nel 1º piano
+        // Alone luminoso blu
         float insideBoost = smoothstep(0.66f, 0.88f, t);
         float glowAlpha = clamp01(0.16f * appearAlpha + 0.54f * extrudeT + 0.42f * insideBoost);
-        float glowRadius = Math.min(w, h) * (0.44f + 0.65f * enterEase);
+        float glowRadius = Math.min(w, h) * (0.46f + 0.65f * enterEase);
         glowPaint.setShader(new RadialGradient(
                 cx + w * 0.08f * (1f - enterSmooth), cy, Math.max(1f, glowRadius),
                 new int[]{
@@ -280,25 +276,24 @@ public class DiamondTowerIntroView extends View {
         canvas.drawRect(0f, 0f, w, h, glowPaint);
         glowPaint.setShader(null);
 
-        // 2) Disegna i 3 palazzi grigi con i loro piani appena accennati (poco visibili, dietro al palazzo blu)
-        float grayAlpha = appearAlpha * (1f - smoothstep(0.58f, 0.76f, t));
-        if (grayAlpha > 0.01f) {
-            drawSubtleGrayBuilding(canvas, 1, extrudeT, appearScale, grayAlpha,
+        // 2) Disegna i 3 palazzi secondari platino con lo stesso spessore fine (visibili ma discreti)
+        float companionAlpha = appearAlpha * (1f - smoothstep(0.62f, 0.80f, t));
+        if (companionAlpha > 0.01f) {
+            drawCompanionBuilding(canvas, 1, extrudeT, appearScale, companionAlpha,
                     rotXDeg, rotYDeg, rotZDeg, camX, camY, camZ, cx, cy, focal);
-            drawSubtleGrayBuilding(canvas, 0, extrudeT, appearScale, grayAlpha,
+            drawCompanionBuilding(canvas, 0, extrudeT, appearScale, companionAlpha,
                     rotXDeg, rotYDeg, rotZDeg, camX, camY, camZ, cx, cy, focal);
-            drawSubtleGrayBuilding(canvas, 2, extrudeT, appearScale, grayAlpha,
+            drawCompanionBuilding(canvas, 2, extrudeT, appearScale, companionAlpha,
                     rotXDeg, rotYDeg, rotZDeg, camX, camY, camZ, cx, cy, focal);
         }
 
-        // 3) Disegna il PALAZZO DI VETRO BLU con tutti i suoi piani blu luminosi (visto ed entrato DI LATO!)
+        // 3) Disegna il PALAZZO DI VETRO BLU grande con spessore fine tra i piani
         drawBlueGlassBuilding(canvas, extrudeT, enterSmooth, appearScale, appearAlpha,
                 rotXDeg, rotYDeg, rotZDeg, camX, camY, camZ, cx, cy, focal);
 
-        // 4) Traslucenza blu cristallina finale: parte SOLO dopo che siamo entrati bene dentro il 1º piano
+        // 4) Traslucenza blu cristallina finale sull'arrivo nel 1° piano -> apertura Benvenuto
         float veilT = smoothstep(0.82f, 0.99f, t);
         if (veilT > 0.005f) {
-            // Bagliore traslucido di vetro retroilluminato (effetto ingresso in atrio luminoso blu)
             float glassBloom = (float) Math.sin(veilT * Math.PI) * 0.65f;
             if (glassBloom > 0.01f) {
                 glowPaint.setShader(new RadialGradient(
@@ -314,7 +309,6 @@ public class DiamondTowerIntroView extends View {
                 glowPaint.setShader(null);
             }
 
-            // Velo blu traslucido che chiude sul gradiente esatto della schermata Benvenuto
             veilPaint.setShader(welcomeGradientShader);
             veilPaint.setAlpha(Math.round(255f * easeInOutCubic(veilT)));
             canvas.drawRect(0f, 0f, w, h, veilPaint);
@@ -323,14 +317,10 @@ public class DiamondTowerIntroView extends View {
         }
     }
 
-    /**
-     * Disegna uno dei 3 palazzi grigi con la stessa struttura a 5 piani ma molto discreta
-     * e semi-trasparente (poco visibile, così il palazzo blu resta protagonista assoluto).
-     */
-    private void drawSubtleGrayBuilding(Canvas canvas, int qIdx, float extrudeT, float scale, float alpha,
-                                        float rx, float ry, float rz,
-                                        float camX, float camY, float camZ,
-                                        float cx, float cy, float focal) {
+    private void drawCompanionBuilding(Canvas canvas, int qIdx, float extrudeT, float scale, float alpha,
+                                       float rx, float ry, float rz,
+                                       float camX, float camY, float camZ,
+                                       float cx, float cy, float focal) {
         float[] qx = quadX[qIdx];
         float[] qy = quadY[qIdx];
         int n = qx.length;
@@ -346,15 +336,14 @@ public class DiamondTowerIntroView extends View {
                     continue;
                 }
 
-                float depthFade = 1f - 0.55f * ((float) f / FLOOR_COUNT);
-                float subtleVis = alpha * extrudeT * depthFade;
+                float depthFade = 1f - 0.42f * ((float) f / FLOOR_COUNT);
+                float vis = alpha * extrudeT * depthFade;
 
-                // Vetrate laterali grigie molto tenui (effetto vetro fumé appena percettibile)
                 if (hasPrev) {
-                    int wallAlpha = Math.round(16 * subtleVis);
+                    int wallAlpha = Math.round(34 * vis);
                     fillPaint.setColor(argb(wallAlpha, 148, 163, 184));
-                    strokePaint.setStrokeWidth(Math.max(0.8f, 0.9f * dp));
-                    strokePaint.setColor(argb(Math.round(30 * subtleVis), 203, 213, 225));
+                    strokePaint.setStrokeWidth(Math.max(0.85f, 1.0f * dp));
+                    strokePaint.setColor(argb(Math.round(82 * vis), 203, 213, 225));
                     for (int i = 0; i < n; i++) {
                         int j = (i + 1) % n;
                         path.reset();
@@ -372,22 +361,20 @@ public class DiamondTowerIntroView extends View {
                 }
 
                 if (f > 0) {
-                    // Piani interni grigi appena accennati
                     buildPath(path, projFrontX, projFrontY, n);
-                    fillPaint.setColor(argb(Math.round(22 * subtleVis), 148, 163, 184));
+                    fillPaint.setColor(argb(Math.round(44 * vis), 148, 163, 184));
                     canvas.drawPath(path, fillPaint);
 
-                    strokePaint.setStrokeWidth(Math.max(0.8f, 1.0f * dp));
-                    strokePaint.setColor(argb(Math.round(44 * subtleVis), 203, 213, 225));
+                    strokePaint.setStrokeWidth(Math.max(0.9f, 1.05f * dp));
+                    strokePaint.setColor(argb(Math.round(108 * vis), 226, 232, 240));
                     canvas.drawPath(path, strokePaint);
                 } else {
-                    // Facciata frontale grigia pulita identica al logo
                     buildPath(path, projFrontX, projFrontY, n);
-                    fillPaint.setColor(argb(Math.round(255 * alpha), 176, 181, 188));
+                    fillPaint.setColor(argb(Math.round(255 * alpha), 184, 194, 208));
                     canvas.drawPath(path, fillPaint);
 
-                    strokePaint.setStrokeWidth(Math.max(1.0f, 1.1f * dp));
-                    strokePaint.setColor(argb(Math.round(75 * alpha), 241, 245, 249));
+                    strokePaint.setStrokeWidth(Math.max(1.0f, 1.15f * dp));
+                    strokePaint.setColor(argb(Math.round(110 * alpha), 241, 245, 249));
                     canvas.drawPath(path, strokePaint);
                 }
 
@@ -398,16 +385,11 @@ public class DiamondTowerIntroView extends View {
         } else if (projectPolygon(qx, qy, 0f, scale, rx, ry, rz,
                 camX, camY, camZ, cx, cy, focal, projFrontX, projFrontY)) {
             buildPath(path, projFrontX, projFrontY, n);
-            fillPaint.setColor(argb(Math.round(255 * alpha), 176, 181, 188));
+            fillPaint.setColor(argb(Math.round(255 * alpha), 184, 194, 208));
             canvas.drawPath(path, fillPaint);
         }
     }
 
-    /**
-     * Disegna il palazzo di vetro blu del quadrante destro visto ed entrato DI LATO:
-     * 10 piani blu luminosi ordinati dal più lontano al più vicino, con vetrate laterali
-     * semi-trasparenti, solette blu retroilluminate e riflessi cristallini realistici.
-     */
     private void drawBlueGlassBuilding(Canvas canvas, float extrudeT, float enterSmooth,
                                        float scale, float alpha,
                                        float rx, float ry, float rz,
@@ -418,8 +400,6 @@ public class DiamondTowerIntroView extends View {
         int n = qx.length;
         float dp = getResources().getDisplayMetrics().density;
 
-        // 1) Disegna i piani dal più profondo (FLOOR_COUNT) fino a z = 0 (Painter's Algorithm):
-        //    con rotY > 0 ogni piano si apre lateralmente a destra con vetrate blu e luci interne!
         if (extrudeT > 0.02f) {
             boolean hasPrev = false;
 
@@ -431,44 +411,37 @@ public class DiamondTowerIntroView extends View {
                     continue;
                 }
 
-                // Calcola la distanza reale di questo piano dalla camera
                 rotatePoint(rightCenterX * scale, 0f, zFloor, rx, ry, rz, tmpRot);
                 float dist = Math.max(0.2f, tmpRot[2] - camZ);
                 float depthFog = clamp01(1.18f - (dist / 12.0f));
                 float vis = alpha * depthFog;
 
-                // Pareti vetrate blu laterali (la facciata del palazzo che vediamo e attraversiamo di lato!)
                 if (hasPrev) {
                     drawSideGlassPanels(canvas, n, vis * extrudeT, enterSmooth, dp, f);
                 }
 
                 if (f > 0) {
-                    // Soletta del singolo piano blu (vetro blu luminoso con leggera traslucenza)
                     buildPath(path, projFrontX, projFrontY, n);
                     int slabAlpha = Math.round((86 + 38 * (1f - (float) f / FLOOR_COUNT)) * vis * extrudeT);
                     fillPaint.setColor(argb(slabAlpha, 37, 99, 235));
                     canvas.drawPath(path, fillPaint);
 
-                    // Fascia luminosa interna del piano (luce azzurra diffusa all'interno del piano)
                     buildScaledInnerPath(innerPath, projFrontX, projFrontY, n, 0.78f);
                     fillPaint.setColor(argb(Math.round(72 * vis * extrudeT), 96, 165, 250));
                     canvas.drawPath(innerPath, fillPaint);
 
-                    // Bordo cristallino nitido del piano (definisce chiaramente ogni piano del palazzo)
-                    strokePaint.setStrokeWidth(Math.max(1.2f, 1.6f * dp));
-                    strokePaint.setColor(argb(Math.round(185 * vis * extrudeT), 147, 197, 253));
+                    strokePaint.setStrokeWidth(Math.max(1.2f, 1.5f * dp));
+                    strokePaint.setColor(argb(Math.round(188 * vis * extrudeT), 147, 197, 253));
                     canvas.drawPath(path, strokePaint);
                 } else {
-                    // Facciata frontale del quadrante destro (z = 0): parte piena come il logo e poi
-                    // sfuma leggermente in vetro blu lucido per coerenza col resto del palazzo
                     buildPath(path, projFrontX, projFrontY, n);
                     float frontOpacity = lerp(1.0f, 0.88f, extrudeT) * alpha;
                     fillPaint.setColor(argb(Math.round(255 * frontOpacity), 37, 99, 235));
                     canvas.drawPath(path, fillPaint);
 
                     if (extrudeT > 0.05f) {
-                        strokePaint.setStrokeWidth(Math.max(1.3f, 1.6f * dp));
-                        strokePaint.setColor(argb(Math.round(180 * extrudeT * alpha), 191, 219, 254));
+                        strokePaint.setStrokeWidth(Math.max(1.3f, 1.55f * dp));
+                        strokePaint.setColor(argb(Math.round(185 * extrudeT * alpha), 191, 219, 254));
                         canvas.drawPath(path, strokePaint);
                     }
                 }
@@ -477,23 +450,15 @@ public class DiamondTowerIntroView extends View {
                 System.arraycopy(projFrontY, 0, projBackY, 0, n);
                 hasPrev = true;
             }
-        } else {
-            // Logo ancora piatto (Fase 1): disegna il quadrante destro blu pieno e nitido
-            if (projectPolygon(qx, qy, 0f, scale, rx, ry, rz,
-                    camX, camY, camZ, cx, cy, focal, projFrontX, projFrontY)) {
-                buildPath(path, projFrontX, projFrontY, n);
-                fillPaint.setColor(argb(Math.round(255 * alpha), 37, 99, 235));
-                canvas.drawPath(path, fillPaint);
-            }
+        } else if (projectPolygon(qx, qy, 0f, scale, rx, ry, rz,
+                camX, camY, camZ, cx, cy, focal, projFrontX, projFrontY)) {
+            buildPath(path, projFrontX, projFrontY, n);
+            fillPaint.setColor(argb(Math.round(255 * alpha), 37, 99, 235));
+            canvas.drawPath(path, fillPaint);
         }
     }
 
-    /**
-     * Disegna le vetrate blu della facciata laterale tra due piani consecutivi,
-     * con pannelli traslucidi, fasce di luce dei piani e riflessi vetrosi verticali.
-     */
     private void drawSideGlassPanels(Canvas canvas, int n, float vis, float enterSmooth, float dp, int floorIdx) {
-        // Scegliamo alternanza morbida di luminosità per dare realismo architettonico ai piani
         boolean brightFloor = (floorIdx % 2 == 0);
         int glassAlpha = Math.round((brightFloor ? 78 : 54) * vis * lerp(1f, 0.72f, enterSmooth));
         int r = brightFloor ? 59 : 29;
@@ -512,10 +477,9 @@ public class DiamondTowerIntroView extends View {
             fillPaint.setColor(argb(glassAlpha, r, g, b));
             canvas.drawPath(path, fillPaint);
 
-            // Riflesso vetrato luminoso sui bordi principali della facciata laterale
             boolean isCorner = (i == 0 || i == ARC_SEGMENTS / 2 || i == ARC_SEGMENTS + 1 || i == ARC_SEGMENTS + 2);
             if (isCorner) {
-                strokePaint.setStrokeWidth(Math.max(1.1f, 1.35f * dp));
+                strokePaint.setStrokeWidth(Math.max(1.1f, 1.3f * dp));
                 strokePaint.setColor(argb(Math.round(135 * vis), 191, 219, 254));
                 canvas.drawLine(projFrontX[i], projFrontY[i], projBackX[i], projBackY[i], strokePaint);
             }

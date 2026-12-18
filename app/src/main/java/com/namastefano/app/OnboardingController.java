@@ -393,7 +393,7 @@ public class OnboardingController {
         String[] subtitles = {
                 "Se hai già usato NamaStefano puoi ripristinare subito account, configurazione, API Key e inventario, oppure iniziare da zero.",
                 "Scegli se accedere al tuo account Diamond Sync System oppure importare un file di backup unico (.zip).",
-                "Inserisci nome e cognome per personalizzare il tuo profilo e l'avatar con le tue iniziali.",
+                "Inserisci il tuo nome per personalizzare il profilo e l'avatar. Il cognome è opzionale: se vuoto verrà usato il tuo brand in maiuscolo.",
                 "Usato come contesto nell'analisi AI dei fogli giacenza. Potrai cambiarlo quando vuoi.",
                 "Prova i temi scuri, chiari o i 30 colori personalizzati con anteprima dal vivo.",
                 "Prima di collegare la tua API Key, leggi come vengono trattati i dati e come funzionano i limiti gratuiti Google.",
@@ -654,7 +654,7 @@ public class OnboardingController {
                         nameRow.addView(fnEt, fnLp);
                         firstNameRef[0] = fnEt;
 
-                        EditText lnEt = ui.createStyledEditText("Cognome (es. Rossi)");
+                        EditText lnEt = ui.createStyledEditText("Cognome (opzionale)");
                         lnEt.setText(prefs.getUserLastName());
                         lnEt.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
                         lnEt.setBackground(ThemePalette.roundedRect(
@@ -1041,8 +1041,8 @@ public class OnboardingController {
                         String pwdConfirm = syncPassConfirmRef[0] != null ? syncPassConfirmRef[0].getText().toString() : "";
                         TextView statusView = syncStatusRef[0];
 
-                        if (fn.isEmpty() || ln.isEmpty()) {
-                            ui.toast("Inserisci sia il nome che il cognome.");
+                        if (fn.isEmpty()) {
+                            ui.toast("Inserisci almeno il nome.");
                             return;
                         }
                         if (!DiamondSyncController.isValidEmailFormat(email)) {
@@ -1137,8 +1137,8 @@ public class OnboardingController {
             nextPill.setOnClickListener(v -> {
                 String fn = firstNameRef[0] != null ? firstNameRef[0].getText().toString().trim() : "";
                 String ln = lastNameRef[0] != null ? lastNameRef[0].getText().toString().trim() : "";
-                if (fn.isEmpty() || ln.isEmpty()) {
-                    ui.toast("Inserisci sia il nome che il cognome per continuare.");
+                if (fn.isEmpty()) {
+                    ui.toast("Inserisci il nome per continuare.");
                     return;
                 }
                 prefs.setUserFirstName(fn);
@@ -1237,7 +1237,7 @@ public class OnboardingController {
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
 
-        boolean needProfile = prefs.getUserFirstName().isEmpty() || prefs.getUserLastName().isEmpty();
+        boolean needProfile = prefs.getUserFirstName().isEmpty();
         boolean needPrivacy = !prefs.isPrivacyConsentAccepted();
 
         LinearLayout shell = new LinearLayout(host);
@@ -1331,8 +1331,8 @@ public class OnboardingController {
             if (needProfile) {
                 String fn = firstNameRef[0] != null ? firstNameRef[0].getText().toString().trim() : "";
                 String ln = lastNameRef[0] != null ? lastNameRef[0].getText().toString().trim() : "";
-                if (fn.isEmpty() || ln.isEmpty()) {
-                    ui.toast("Inserisci sia il nome che il cognome per continuare.");
+                if (fn.isEmpty()) {
+                    ui.toast("Inserisci il nome per continuare.");
                     return;
                 }
                 prefs.setUserFirstName(fn);
@@ -1438,7 +1438,9 @@ public class OnboardingController {
 
         final long finalSeed = prefs.getUserAvatarSeed();
         final TextView avatarPreview = new TextView(host);
-        avatarPreview.setText(prefs.getUserInitials());
+        // Nel Wizard (prima della scelta del Brand) mostra solo le iniziali dei campi realmente inseriti
+        avatarPreview.setText(PrefsManager.computeInitials(
+                prefs.getUserFirstName(), prefs.getUserLastName()));
         avatarPreview.setTextSize(30);
         avatarPreview.setTypeface(Typeface.DEFAULT_BOLD);
         avatarPreview.setTextColor(Color.WHITE);
@@ -1506,7 +1508,7 @@ public class OnboardingController {
         wrap.addView(firstEt, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final EditText lastEt = ui.createStyledEditText("Cognome (es. Rossi)");
+        final EditText lastEt = ui.createStyledEditText("Cognome (opzionale — es. Rossi)");
         lastEt.setText(prefs.getUserLastName());
         lastEt.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
         lastEt.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));

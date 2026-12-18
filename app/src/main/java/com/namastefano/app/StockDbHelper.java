@@ -24,7 +24,7 @@ import java.util.Set;
  */
 public class StockDbHelper extends SQLiteOpenHelper {
     private static final String DB_NAME = "namastefano_stock.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
 
     // Schema della tabella principale dell'inventario
     private static final String TABLE_STOCK = "stock";
@@ -45,6 +45,82 @@ public class StockDbHelper extends SQLiteOpenHelper {
     private static final String SCOL_ITEMS_JSON = "items_json";
     private static final String SCOL_ITEM_COUNT = "item_count";
     private static final String SCOL_TOTAL_PIECES = "total_pieces";
+
+    // Schema della tabella storico confronti / roadmap giornaliera (introdotta dalla versione DB 3)
+    private static final String TABLE_DIFF_HISTORY = "diff_history";
+    private static final String HCOL_ID = "id";
+    private static final String HCOL_CREATED_AT = "created_at";
+    private static final String HCOL_EVENT_TYPE = "event_type";
+    private static final String HCOL_LABEL = "label";
+    private static final String HCOL_BRAND = "brand";
+    private static final String HCOL_SOURCE_FILE = "source_file";
+    private static final String HCOL_INC_COUNT = "increase_count";
+    private static final String HCOL_DEC_COUNT = "decrease_count";
+    private static final String HCOL_NEW_COUNT = "new_count";
+    private static final String HCOL_DEL_COUNT = "delete_count";
+    private static final String HCOL_NET_DELTA = "net_delta";
+    private static final String HCOL_CHANGES_JSON = "changes_json";
+
+    /** Singola variazione di un modello registrata in un evento della roadmap giornaliera. */
+    public static class DiffChangeItem {
+        public final String changeType; // "INCREASE", "DECREASE", "NEW_ITEM", "REMOVED"
+        public final String codice;
+        public final String nome;
+        public final String memoria;
+        public final String colore;
+        public final int oldQty;
+        public final int newQty;
+        public final int delta;
+
+        public DiffChangeItem(String changeType, String codice, String nome, String memoria,
+                              String colore, int oldQty, int newQty) {
+            this.changeType = changeType != null ? changeType : "UPDATED";
+            this.codice = codice != null ? codice : "";
+            this.nome = nome != null ? nome : "";
+            this.memoria = memoria != null ? memoria : "";
+            this.colore = colore != null ? colore : "";
+            this.oldQty = Math.max(0, oldQty);
+            this.newQty = Math.max(0, newQty);
+            this.delta = this.newQty - this.oldQty;
+        }
+
+        public String getDisplayTitle() {
+            return memoria.isEmpty() ? nome : (nome + " " + memoria);
+        }
+    }
+
+    /** Evento registrato nella roadmap giornaliera (confronto AI, verifica senza differenze o modifica manuale). */
+    public static class DiffHistoryEvent {
+        public final long id;
+        public final long createdAt;
+        public final String eventType; // "AI_DIFF", "AI_CHECK_UNCHANGED", "AI_INIT", "MANUAL"
+        public final String label;
+        public final String brand;
+        public final String sourceFile;
+        public final int increaseCount;
+        public final int decreaseCount;
+        public final int newCount;
+        public final int deleteCount;
+        public final int netDelta;
+        public final List<DiffChangeItem> changes;
+
+        public DiffHistoryEvent(long id, long createdAt, String eventType, String label, String brand,
+                                String sourceFile, int increaseCount, int decreaseCount, int newCount,
+                                int deleteCount, int netDelta, List<DiffChangeItem> changes) {
+            this.id = id;
+            this.createdAt = createdAt;
+            this.eventType = eventType != null ? eventType : "AI_DIFF";
+            this.label = label != null ? label : "Confronto";
+            this.brand = brand != null ? brand : "";
+            this.sourceFile = sourceFile != null ? sourceFile : "";
+            this.increaseCount = increaseCount;
+            this.decreaseCount = decreaseCount;
+            this.newCount = newCount;
+            this.deleteCount = deleteCount;
+            this.netDelta = netDelta;
+            this.changes = changes != null ? changes : new ArrayList<>();
+        }
+    }
 
     /**
      * Metadati riassuntivi di uno snapshot salvato (senza caricare in memoria l'intero JSON degli articoli).
@@ -92,16 +168,39 @@ public class StockDbHelper extends SQLiteOpenHelper {
                         + ")"
         );
         createSnapshotsTable(db);
+        createDiffHistoryTable(db);
     }
 
     /**
-     * Migra lo schema da versioni precedenti (v1 -> v2 aggiunge la tabella degli snapshot).
+     * Migra lo schema da versioni precedenti (v1 -> v2 snapshot, v2 -> v3 roadmap giornaliera diff_history).
      */
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) {
             createSnapshotsTable(db);
         }
+        if (oldVersion < 3) {
+            createDiffHistoryTable(db);
+        }
+    }
+
+    private void createDiffHistoryTable(SQLiteDatabase db) {
+        db.execSQL(
+                "CREATE TABLE IF NOT EXISTS " + TABLE_DIFF_HISTORY + " ("
+                        + HCOL_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                        + HCOL_CREATED_AT + " INTEGER NOT NULL, "
+                        + HCOL_EVENT_TYPE + " TEXT NOT NULL, "
+                        + HCOL_LABEL + " TEXT NOT NULL, "
+                        + HCOL_BRAND + " TEXT NOT NULL, "
+                        + HCOL_SOURCE_FILE + " TEXT NOT NULL, "
+                        + HCOL_INC_COUNT + " INTEGER NOT NULL DEFAULT 0, "
+                        + HCOL_DEC_COUNT + " INTEGER NOT NULL DEFAULT 0, "
+                        + HCOL_NEW_COUNT + " INTEGER NOT NULL DEFAULT 0, "
+                        + HCOL_DEL_COUNT + " INTEGER NOT NULL DEFAULT 0, "
+                        + HCOL_NET_DELTA + " INTEGER NOT NULL DEFAULT 0, "
+                        + HCOL_CHANGES_JSON + " TEXT NOT NULL"
+                        + ")"
+        );
     }
 
     private void createSnapshotsTable(SQLiteDatabase db) {
@@ -462,6 +561,122 @@ public class StockDbHelper extends SQLiteOpenHelper {
             db.execSQL("VACUUM");
         } catch (Exception ignored) {
         }
+    }
+
+    // ==================== ROADMAP GIORNALIERA DIFFERENZE (DIARIO) ====================
+
+    /** Registra un nuovo evento di confronto o movimento nello storico giornaliero (Diario). */
+    public long saveDiffEvent(long createdAt, String eventType, String label, String brand,
+                              String sourceFile, List<DiffChangeItem> changes) {
+        int inc = 0;
+        int dec = 0;
+        int added = 0;
+        int removed = 0;
+        int netDelta = 0;
+        JSONArray arr = new JSONArray();
+
+        if (changes != null) {
+            for (DiffChangeItem ch : changes) {
+                if ("INCREASE".equals(ch.changeType)) inc++;
+                else if ("DECREASE".equals(ch.changeType)) dec++;
+                else if ("NEW_ITEM".equals(ch.changeType)) added++;
+                else if ("REMOVED".equals(ch.changeType)) removed++;
+                netDelta += ch.delta;
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("type", ch.changeType);
+                    o.put("codice", ch.codice);
+                    o.put("nome", ch.nome);
+                    o.put("memoria", ch.memoria);
+                    o.put("colore", ch.colore);
+                    o.put("old_qty", ch.oldQty);
+                    o.put("new_qty", ch.newQty);
+                    arr.put(o);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        ContentValues cv = new ContentValues();
+        cv.put(HCOL_CREATED_AT, createdAt > 0 ? createdAt : System.currentTimeMillis());
+        cv.put(HCOL_EVENT_TYPE, eventType != null ? eventType : "AI_DIFF");
+        cv.put(HCOL_LABEL, label != null ? label : "Confronto");
+        cv.put(HCOL_BRAND, brand != null ? brand : "");
+        cv.put(HCOL_SOURCE_FILE, sourceFile != null ? sourceFile : "");
+        cv.put(HCOL_INC_COUNT, inc);
+        cv.put(HCOL_DEC_COUNT, dec);
+        cv.put(HCOL_NEW_COUNT, added);
+        cv.put(HCOL_DEL_COUNT, removed);
+        cv.put(HCOL_NET_DELTA, netDelta);
+        cv.put(HCOL_CHANGES_JSON, arr.toString());
+        return getWritableDatabase().insert(TABLE_DIFF_HISTORY, null, cv);
+    }
+
+    /** Restituisce tutti gli eventi della roadmap giornaliera dal più recente al più vecchio. */
+    public List<DiffHistoryEvent> getAllDiffEvents() {
+        List<DiffHistoryEvent> list = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        String orderBy = HCOL_CREATED_AT + " DESC, " + HCOL_ID + " DESC";
+        try (Cursor c = db.query(TABLE_DIFF_HISTORY, null, null, null, null, null, orderBy)) {
+            int iId = c.getColumnIndexOrThrow(HCOL_ID);
+            int iTs = c.getColumnIndexOrThrow(HCOL_CREATED_AT);
+            int iType = c.getColumnIndexOrThrow(HCOL_EVENT_TYPE);
+            int iLbl = c.getColumnIndexOrThrow(HCOL_LABEL);
+            int iBr = c.getColumnIndexOrThrow(HCOL_BRAND);
+            int iSrc = c.getColumnIndexOrThrow(HCOL_SOURCE_FILE);
+            int iInc = c.getColumnIndexOrThrow(HCOL_INC_COUNT);
+            int iDec = c.getColumnIndexOrThrow(HCOL_DEC_COUNT);
+            int iNew = c.getColumnIndexOrThrow(HCOL_NEW_COUNT);
+            int iDel = c.getColumnIndexOrThrow(HCOL_DEL_COUNT);
+            int iNet = c.getColumnIndexOrThrow(HCOL_NET_DELTA);
+            int iJson = c.getColumnIndexOrThrow(HCOL_CHANGES_JSON);
+
+            while (c.moveToNext()) {
+                List<DiffChangeItem> changes = new ArrayList<>();
+                try {
+                    JSONArray arr = new JSONArray(c.getString(iJson));
+                    for (int k = 0; k < arr.length(); k++) {
+                        JSONObject o = arr.optJSONObject(k);
+                        if (o == null) continue;
+                        changes.add(new DiffChangeItem(
+                                o.optString("type", "UPDATED"),
+                                o.optString("codice", ""),
+                                o.optString("nome", ""),
+                                o.optString("memoria", ""),
+                                o.optString("colore", ""),
+                                o.optInt("old_qty", 0),
+                                o.optInt("new_qty", 0)
+                        ));
+                    }
+                } catch (Exception ignored) {
+                }
+                list.add(new DiffHistoryEvent(
+                        c.getLong(iId),
+                        c.getLong(iTs),
+                        c.getString(iType),
+                        c.getString(iLbl),
+                        c.getString(iBr),
+                        c.getString(iSrc),
+                        c.getInt(iInc),
+                        c.getInt(iDec),
+                        c.getInt(iNew),
+                        c.getInt(iDel),
+                        c.getInt(iNet),
+                        changes
+                ));
+            }
+        }
+        return list;
+    }
+
+    /** Elimina un singolo evento dal Diario. */
+    public void deleteDiffEvent(long eventId) {
+        getWritableDatabase().delete(TABLE_DIFF_HISTORY, HCOL_ID + " = ?", new String[]{String.valueOf(eventId)});
+    }
+
+    /** Svuota completamente lo storico del Diario. */
+    public void clearDiffHistory() {
+        getWritableDatabase().delete(TABLE_DIFF_HISTORY, null, null);
     }
 
     // ==================== HELPER PRIVATI ====================

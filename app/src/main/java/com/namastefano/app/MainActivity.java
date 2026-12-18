@@ -42,10 +42,11 @@ public class MainActivity extends Activity {
     // Indici delle schede della barra di navigazione inferiore
     static final int TAB_AI = 0;
     static final int TAB_STOCK = 1;
-    static final int TAB_SETTINGS = 2;
-    static final int TAB_DEBUG = 3;
+    static final int TAB_ROADMAP = 2;
+    static final int TAB_SETTINGS = 3;
+    static final int TAB_DEBUG = 4;
     /** Scheda nascosta Unit Test, accessibile solo in Debug Mode con 3 tocchi sul titolo. */
-    static final int TAB_UNIT_TESTS = 4;
+    static final int TAB_UNIT_TESTS = 5;
 
     // Request code per Storage Access Framework (SAF) e cattura fotocamera
     static final int REQ_PICK_PDF = 1001;
@@ -60,6 +61,7 @@ public class MainActivity extends Activity {
     static final int REQ_EXPORT_BACKUP_ZIP = 1010;
     static final int REQ_IMPORT_BACKUP_ZIP = 1011;
     static final int REQ_WIZARD_IMPORT_ZIP = 1012;
+    static final int REQ_POST_NOTIFICATIONS = 1013;
 
     static final String AI_STUDIO_KEYS_URL = "https://aistudio.google.com/api-keys";
 
@@ -80,6 +82,7 @@ public class MainActivity extends Activity {
     // Controller modulari per ogni sezione / flusso dell'applicazione
     private OnboardingController onboardingController;
     private StockTabController stockController;
+    private RoadmapTabController roadmapController;
     private AiTabController aiController;
     private SettingsTabController settingsController;
     private DebugTabController debugController;
@@ -128,6 +131,7 @@ public class MainActivity extends Activity {
             uiKit = new UiKit(this);
             onboardingController = new OnboardingController(this);
             stockController = new StockTabController(this);
+            roadmapController = new RoadmapTabController(this);
             aiController = new AiTabController(this);
             aiController.setPendingCameraFileName(restoredCameraFile);
             snapshotHelper = new SnapshotDialogHelper(this);
@@ -136,6 +140,10 @@ public class MainActivity extends Activity {
             settingsController = new SettingsTabController(this);
             debugController = new DebugTabController(this);
             unitTestController = new UnitTestTabController(this);
+
+            if (getIntent() != null && getIntent().getBooleanExtra(GeminiAnalysisService.EXTRA_OPEN_AI_RESULT, false)) {
+                activeTab = TAB_AI;
+            }
 
             if (!prefs.isOnboardingCompleted()) {
                 onboardingController.showOnboardingAnimation();
@@ -161,13 +169,54 @@ public class MainActivity extends Activity {
         outState.putInt(STATE_ACTIVE_TAB, activeTab);
     }
 
-    /** Riceve l'Intent di ritorno dal {@link android.content.pm.PackageInstaller} (launchMode singleTop). */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        GeminiAnalysisService.setAppInForeground(true);
+        GeminiAnalysisService.cancelDoneNotification(this);
+        if (aiController != null && rootLayout != null) {
+            if (GeminiAnalysisService.hasPendingOutcome() && activeTab != TAB_AI) {
+                switchToTab(TAB_AI);
+            }
+            aiController.syncWithBackgroundService();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        GeminiAnalysisService.setAppInForeground(false);
+        if (aiController != null) {
+            aiController.detachServiceListener();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_POST_NOTIFICATIONS && aiController != null) {
+            aiController.onNotificationPermissionResult();
+        }
+    }
+
+    /** Riceve l'Intent di ritorno dal {@link android.content.pm.PackageInstaller} o dalla notifica AI (launchMode singleTop). */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         if (updateController != null) {
             updateController.handleInstallCallback(intent);
+        }
+        if (intent != null && intent.getBooleanExtra(GeminiAnalysisService.EXTRA_OPEN_AI_RESULT, false)) {
+            GeminiAnalysisService.cancelDoneNotification(this);
+            if (rootLayout != null) {
+                if (activeTab != TAB_AI) {
+                    switchToTab(TAB_AI);
+                }
+                if (aiController != null) {
+                    aiController.syncWithBackgroundService();
+                }
+            }
         }
     }
 
@@ -289,6 +338,9 @@ public class MainActivity extends Activity {
     void enterMainApp() {
         rebuildFullUi();
         updateController.handleInstallCallback(getIntent());
+        if (aiController != null) {
+            aiController.syncWithBackgroundService();
+        }
         if (prefs.isAutoCheckUpdate() && !prefs.getUpdateUrl().isEmpty()) {
             updateController.checkForAppUpdate(true);
         }
@@ -431,6 +483,8 @@ public class MainActivity extends Activity {
             contentContainer.addView(aiController.buildView());
         } else if (activeTab == TAB_STOCK) {
             contentContainer.addView(stockController.buildView());
+        } else if (activeTab == TAB_ROADMAP) {
+            contentContainer.addView(roadmapController.buildView());
         } else if (activeTab == TAB_DEBUG && prefs.isDebugMode()) {
             contentContainer.addView(debugController.buildView());
         } else if (activeTab == TAB_UNIT_TESTS && prefs.isDebugMode()) {
@@ -449,6 +503,7 @@ public class MainActivity extends Activity {
 
         bar.addView(createNavItem(TAB_AI, "AI", R.drawable.ic_ai));
         bar.addView(createNavItem(TAB_STOCK, "Stock", R.drawable.ic_stock));
+        bar.addView(createNavItem(TAB_ROADMAP, "Movimenti", R.drawable.ic_roadmap));
         bar.addView(createNavItem(TAB_SETTINGS, "Impostazioni", R.drawable.ic_settings));
         if (prefs.isDebugMode()) {
             bar.addView(createNavItem(TAB_DEBUG, "Debug", R.drawable.ic_debug));

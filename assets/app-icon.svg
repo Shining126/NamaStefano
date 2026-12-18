@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="NamaStefano — Diamond Stock IA App Icon">
+  <defs>
+    <!-- Studio ceramic background gradient -->
+    <linearGradient id="bgGrad" x1="10%" y1="6%" x2="92%" y2="95%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="58%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#EDF2F7" />
+    </linearGradient>
+
+    <!-- Subtle sapphire ambient halo behind the right quadrant -->
+    <radialGradient id="sapphireHalo" cx="67%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.16" />
+      <stop offset="55%" stop-color="#2563EB" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Top quadrant: bright platinum -->
+    <linearGradient id="topGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#DCE4EE" />
+      <stop offset="55%" stop-color="#C3CEDC" />
+      <stop offset="100%" stop-color="#A8B5C6" />
+    </linearGradient>
+
+    <!-- Left quadrant: brushed titanium -->
+    <linearGradient id="leftGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#CBD5E1" />
+      <stop offset="55%" stop-color="#ADB9C8" />
+      <stop offset="100%" stop-color="#94A3B8" />
+    </linearGradient>
+
+    <!-- Bottom quadrant: architectural slate -->
+    <linearGradient id="bottomGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B8C4D4" />
+      <stop offset="55%" stop-color="#9AA8BC" />
+      <stop offset="100%" stop-color="#8090A6" />
+    </linearGradient>
+
+    <!-- Right HERO quadrant: faceted sapphire crystal -->
+    <linearGradient id="sapphireGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="48%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+
+    <!-- Crystal diagonal sheen on sapphire quadrant -->
+    <linearGradient id="sapphireSheen" x1="0%" y1="0%" x2="80%" y2="80%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30" />
+      <stop offset="65%" stop-color="#FFFFFF" stop-opacity="0.07" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle container (works seamlessly on GitHub Light & Dark themes) -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bgGrad)" stroke="#CBD5E1" stroke-opacity="0.55" stroke-width="4" />
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#sapphireHalo)" />
+
+  <!-- Grounding contact shadows -->
+  <g transform="translate(256 266) rotate(45) scale(4.25) translate(-54 -54)">
+    <path fill="#0F172A" fill-opacity="0.09"
+          d="M34.8,28 L49.8,28 Q52.2,28 52.2,30.4 L52.2,50.4 Q52.2,52.2 50.4,52.2 L30.4,52.2 Q28,52.2 28,49.8 L28,34.8 Q28,28 34.8,28 Z" />
+    <path fill="#0F172A" fill-opacity="0.10"
+          d="M57.6,55.8 L77.6,55.8 Q80,55.8 80,58.2 L80,73.2 Q80,80 73.2,80 L58.2,80 Q55.8,80 55.8,77.6 L55.8,57.6 Q55.8,55.8 57.6,55.8 Z" />
+    <path fill="#0F172A" fill-opacity="0.09"
+          d="M30.4,55.8 L50.4,55.8 Q52.2,55.8 52.2,57.6 L52.2,77.6 Q52.2,80 49.8,80 L34.8,80 Q28,80 28,73.2 L28,58.2 Q28,55.8 30.4,55.8 Z" />
+    <path fill="#2563EB" fill-opacity="0.24"
+          d="M58.2,28 L73.2,28 Q80,28 80,34.8 L80,49.8 Q80,52.2 77.6,52.2 L57.6,52.2 Q55.8,52.2 55.8,50.4 L55.8,30.4 Q55.8,28 58.2,28 Z" />
+  </g>
+
+  <!-- Main 4-quadrant diamond mark -->
+  <g transform="translate(256 256) rotate(45) scale(4.25) translate(-54 -54)">
+    <path fill="url(#topGrad)"
+          d="M34.8,28 L49.8,28 Q52.2,28 52.2,30.4 L52.2,50.4 Q52.2,52.2 50.4,52.2 L30.4,52.2 Q28,52.2 28,49.8 L28,34.8 Q28,28 34.8,28 Z" />
+    <path fill="url(#leftGrad)"
+          d="M30.4,55.8 L50.4,55.8 Q52.2,55.8 52.2,57.6 L52.2,77.6 Q52.2,80 49.8,80 L34.8,80 Q28,80 28,73.2 L28,58.2 Q28,55.8 30.4,55.8 Z" />
+    <path fill="url(#bottomGrad)"
+          d="M57.6,55.8 L77.6,55.8 Q80,55.8 80,58.2 L80,73.2 Q80,80 73.2,80 L58.2,80 Q55.8,80 55.8,77.6 L55.8,57.6 Q55.8,55.8 57.6,55.8 Z" />
+    <path fill="url(#sapphireGrad)"
+          d="M58.2,28 L73.2,28 Q80,28 80,34.8 L80,49.8 Q80,52.2 77.6,52.2 L57.6,52.2 Q55.8,52.2 55.8,50.4 L55.8,30.4 Q55.8,28 58.2,28 Z" />
+    <path fill="url(#sapphireSheen)"
+          d="M58.2,28 L73.2,28 Q78.4,28 79.7,32.5 L57.6,52.2 Q55.8,52.2 55.8,50.4 L55.8,30.4 Q55.8,28 58.2,28 Z" />
+    <path fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="0.8"
+          d="M58.4,28.4 L73.0,28.4 Q79.6,28.4 79.6,35.0 L79.6,49.6 Q79.6,51.8 77.4,51.8 L57.8,51.8 Q56.2,51.8 56.2,50.2 L56.2,30.6 Q56.2,28.4 58.4,28.4 Z" />
+  </g>
+</svg>

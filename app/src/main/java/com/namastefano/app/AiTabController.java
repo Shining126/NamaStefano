@@ -1,13 +1,16 @@
 package com.namastefano.app;
 
+import android.Manifest;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Gravity;
@@ -61,16 +64,34 @@ public class AiTabController {
     /** Nome del file temporaneo atteso al rientro dall'app fotocamera (preservato in savedInstanceState). */
     private String pendingCameraFileName = null;
 
-    // Stato dell'analisi asincrona e riferimenti temporanei ai widget di progresso
+    // Stato dell'analisi asincrona (sincronizzato con GeminiAnalysisService) e widget di progresso
     private boolean isAnalyzing = false;
     private String lastAiStatus = "";
+    private boolean askedNotificationPermThisSession = false;
+    private Boolean pendingCompareModeAfterPerm = null;
 
     private int aiProgressValue = 0;
     private String aiProgressStage = "";
     private ProgressBar aiProgressBar;
     private TextView aiProgressPercentTv;
     private TextView aiProgressStageTv;
-    private Runnable aiProgressTicker;
+
+    private final GeminiAnalysisService.Listener serviceListener = new GeminiAnalysisService.Listener() {
+        @Override
+        public void onProgress(int percent, String stage) {
+            isAnalyzing = GeminiAnalysisService.isRealAnalysisRunning() || percent < 100;
+            aiProgressValue = percent;
+            aiProgressStage = stage;
+            if (aiProgressBar != null) aiProgressBar.setProgress(percent);
+            if (aiProgressPercentTv != null) aiProgressPercentTv.setText(percent + "%");
+            if (aiProgressStageTv != null) aiProgressStageTv.setText(stage);
+        }
+
+        @Override
+        public void onOutcomeReady() {
+            consumePendingServiceOutcome();
+        }
+    };
 
     public AiTabController(MainActivity host) {
         this.host = host;
@@ -91,10 +112,40 @@ public class AiTabController {
         aiProgressStageTv = null;
     }
 
-    /** Ferma il ticker di avanzamento e rilascia i riferimenti UI alla distruzione dell'Activity. */
+    /** Scollega il listener dal servizio in background quando l'Activity va in pausa/distruzione. */
+    public void detachServiceListener() {
+        GeminiAnalysisService.setListener(null);
+    }
+
+    /** Ricollega l'UI allo stato del servizio in background (es. al rientro da un'altra app o dalla notifica). */
+    public void syncWithBackgroundService() {
+        GeminiAnalysisService.setListener(serviceListener);
+        if (GeminiAnalysisService.isRealAnalysisRunning()) {
+            boolean needRebuild = !isAnalyzing || aiProgressBar == null;
+            isAnalyzing = true;
+            aiProgressValue = GeminiAnalysisService.getCurrentProgress();
+            aiProgressStage = GeminiAnalysisService.getCurrentStage();
+            setKeepScreenOn(true);
+            if (host.isTabActive(MainActivity.TAB_AI)) {
+                if (needRebuild) {
+                    host.renderActiveTab();
+                } else {
+                    aiProgressBar.setProgress(aiProgressValue);
+                    if (aiProgressPercentTv != null) aiProgressPercentTv.setText(aiProgressValue + "%");
+                    if (aiProgressStageTv != null) aiProgressStageTv.setText(aiProgressStage);
+                }
+            }
+        } else {
+            setKeepScreenOn(false);
+            consumePendingServiceOutcome();
+        }
+    }
+
+    /** Ferma i riferimenti UI alla distruzione dell'Activity (senza uccidere il servizio in background!). */
     public void cleanup() {
-        stopAiProgressTicker();
+        detachServiceListener();
         detachProgressViews();
+        setKeepScreenOn(false);
     }
 
     /** Resetta l'input selezionato e rimuove eventuali scatti temporanei dalla cache fotocamera. */
@@ -118,6 +169,13 @@ public class AiTabController {
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
         boolean pdfAllowed = prefs.isPdfUploadEnabled();
+
+        // Sincronizza subito con l'eventuale analisi reale ancora in corso nel servizio
+        if (GeminiAnalysisService.isRealAnalysisRunning()) {
+            isAnalyzing = true;
+            aiProgressValue = GeminiAnalysisService.getCurrentProgress();
+            aiProgressStage = GeminiAnalysisService.getCurrentStage();
+        }
 
         // Se l'opzione PDF è stata disattivata, pulisce un eventuale PDF rimasto selezionato
         if (!pdfAllowed && selectedInputUri != null && !selectedInputIsImage) {
@@ -159,14 +217,14 @@ public class AiTabController {
         LinearLayout scanCard = ui.createCard();
         scanCard.addView(ui.sectionTitle(
                 isStockEmpty
-                        ? (pdfAllowed ? "Inizializza giacenza (PDF o Foto)" : "Inizializza giacenza (Foto)")
-                        : "Aggiorna o inizializza giacenza"));
+                        ? (pdfAllowed ? "Inizializza giacenza (Foto o PDF)" : "Inizializza giacenza")
+                        : "Confronta giacenza"));
         scanCard.addView(ui.sectionSubtitle(
-                "Brand attivo: " + prefs.getBrand()
-                        + "  •  Articoli in stock: " + currentDbCount
+                "Brand: " + prefs.getBrand()
+                        + "  •  In stock: " + currentDbCount
                         + (pdfAllowed
-                        ? "\nCarica un PDF, scegli una foto dalla galleria oppure scatta direttamente una foto del foglio. Gli articoli con valore -1 vengono ignorati automaticamente."
-                        : "\nScegli una foto dalla galleria oppure scatta direttamente una foto del foglio. Gli articoli con valore -1 vengono ignorati automaticamente.")));
+                        ? "\nScatta una foto del foglio, sceglila dalla galleria o carica un PDF."
+                        : "\nScatta una foto del foglio o sceglila dalla galleria.")));
 
         LinearLayout fileBox = new LinearLayout(host);
         fileBox.setOrientation(LinearLayout.VERTICAL);
@@ -211,7 +269,11 @@ public class AiTabController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         srLp.topMargin = ui.dp(12);
 
-        Button pickImgBtn = ui.createSecondaryButton("Foto");
+        Button cameraBtn = ui.createSecondaryButton("Scatta");
+        cameraBtn.setEnabled(!isAnalyzing);
+        cameraBtn.setOnClickListener(v -> launchCameraCapture());
+
+        Button pickImgBtn = ui.createSecondaryButton("Galleria");
         pickImgBtn.setEnabled(!isAnalyzing);
         pickImgBtn.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -220,11 +282,7 @@ public class AiTabController {
             host.startActivityForResult(intent, MainActivity.REQ_PICK_IMAGE);
         });
 
-        Button cameraBtn = ui.createSecondaryButton("Scatta");
-        cameraBtn.setEnabled(!isAnalyzing);
-        cameraBtn.setOnClickListener(v -> launchCameraCapture());
-
-        // L'opzione PDF viene mostrata solo con Modalità Debug attiva oppure tramite Impostazioni avanzate -> Cheats
+        // Ordine: Scatta prima, Galleria dopo (PDF opzionale in fondo solo con Cheats/Debug)
         if (pdfAllowed) {
             Button pickPdfBtn = ui.createSecondaryButton("PDF");
             pickPdfBtn.setEnabled(!isAnalyzing);
@@ -243,11 +301,11 @@ public class AiTabController {
             LinearLayout.LayoutParams b3Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             b3Lp.leftMargin = ui.dp(4);
 
-            sourceRow.addView(pickPdfBtn, b1Lp);
+            sourceRow.addView(cameraBtn, b1Lp);
             sourceRow.addView(pickImgBtn, b2Lp);
-            sourceRow.addView(cameraBtn, b3Lp);
+            sourceRow.addView(pickPdfBtn, b3Lp);
         } else {
-            ui.addTwoButtons(sourceRow, pickImgBtn, cameraBtn);
+            ui.addTwoButtons(sourceRow, cameraBtn, pickImgBtn);
         }
         scanCard.addView(sourceRow, srLp);
 
@@ -264,8 +322,9 @@ public class AiTabController {
             initBtn.setOnClickListener(v -> startDocumentAnalysis(false));
             scanCard.addView(initBtn, anLp);
         } else {
+            // Quando lo stock esiste già, esegue sempre il confronto diretto senza pulsante "Inizializza da zero"
             Button updateStockBtn = ui.createPrimaryButton(
-                    isAnalyzing ? "Analisi in corso..." : "Aggiorna giacenza (Confronta con stock)");
+                    isAnalyzing ? "Analisi in corso..." : "Confronta e aggiorna giacenza");
             updateStockBtn.setEnabled(canRun);
             updateStockBtn.setAlpha(canRun ? 1f : 0.5f);
             LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
@@ -273,15 +332,6 @@ public class AiTabController {
             upLp.topMargin = ui.dp(10);
             updateStockBtn.setOnClickListener(v -> startDocumentAnalysis(true));
             scanCard.addView(updateStockBtn, upLp);
-
-            Button reinitBtn = ui.createSecondaryButton("Inizializza da zero (Sovrascrivi stock)");
-            reinitBtn.setEnabled(canRun);
-            reinitBtn.setAlpha(canRun ? 1f : 0.5f);
-            LinearLayout.LayoutParams riLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            riLp.topMargin = ui.dp(8);
-            reinitBtn.setOnClickListener(v -> startDocumentAnalysis(false));
-            scanCard.addView(reinitBtn, riLp);
         }
 
         if (isAnalyzing) {
@@ -330,6 +380,15 @@ public class AiTabController {
                     ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(10));
             pbLp.topMargin = ui.dp(10);
             loadBox.addView(aiProgressBar, pbLp);
+
+            TextView bgHintTv = new TextView(host);
+            bgHintTv.setText("Puoi anche chiudere l'app: ti avvisiamo noi appena è pronto.");
+            bgHintTv.setTextColor(palette.textSecondary);
+            bgHintTv.setTextSize(12);
+            LinearLayout.LayoutParams bhLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bhLp.topMargin = ui.dp(8);
+            loadBox.addView(bgHintTv, bhLp);
 
             scanCard.addView(loadBox, lbLp);
         }
@@ -441,69 +500,57 @@ public class AiTabController {
         });
     }
 
-    // ==================== PROGRESS & CHIAMATA GEMINI ====================
+    // ==================== PROGRESS & SERVIZIO GEMINI IN BACKGROUND ====================
 
-    /**
-     * Avvia un avanzamento simulato progressivamente rallentato (fino al 95%) mentre la chiamata
-     * HTTP a Gemini è in corso, aggiornando barra e descrizione di fase; al termine reale salta a 100%.
-     */
-    private void startAiProgressTicker() {
-        stopAiProgressTicker();
-        aiProgressValue = 6;
-        aiProgressStage = stageForProgress(aiProgressValue);
-
-        aiProgressTicker = new Runnable() {
-            @Override
-            public void run() {
-                if (!isAnalyzing) return;
-
-                int step;
-                if (aiProgressValue < 35) step = 4;
-                else if (aiProgressValue < 68) step = 2;
-                else if (aiProgressValue < 88) step = 1;
-                else if (aiProgressValue < 95) step = (Math.random() < 0.35) ? 1 : 0;
-                else step = 0;
-
-                aiProgressValue = Math.min(95, aiProgressValue + step);
-                aiProgressStage = stageForProgress(aiProgressValue);
-
-                if (aiProgressBar != null) aiProgressBar.setProgress(aiProgressValue);
-                if (aiProgressPercentTv != null) aiProgressPercentTv.setText(aiProgressValue + "%");
-                if (aiProgressStageTv != null) aiProgressStageTv.setText(aiProgressStage);
-
-                host.getMainHandler().postDelayed(this, 420);
-            }
-        };
-        host.getMainHandler().postDelayed(aiProgressTicker, 350);
-    }
-
-    private void stopAiProgressTicker() {
-        if (aiProgressTicker != null) {
-            host.getMainHandler().removeCallbacks(aiProgressTicker);
-            aiProgressTicker = null;
+    /** Riprende l'avvio dell'analisi subito dopo la risposta dell'utente al permesso notifiche (Android 13+). */
+    public void onNotificationPermissionResult() {
+        if (pendingCompareModeAfterPerm != null) {
+            boolean mode = pendingCompareModeAfterPerm;
+            pendingCompareModeAfterPerm = null;
+            launchBackgroundAnalysis(mode);
         }
     }
 
-    /** Restituisce l'etichetta di stato coerente con la percentuale corrente dell'avanzamento. */
-    private String stageForProgress(int pct) {
-        if (pct < 20) return selectedInputIsImage ? "Ottimizzazione immagine..." : "Lettura del file PDF...";
-        if (pct < 42) return "Invio documento a Gemini AI...";
-        if (pct < 68) return "Analisi tabella e colonna Ut. lib...";
-        if (pct < 86) return "Estrazione modelli, tagli e colori...";
-        return "Validazione JSON in corso...";
-    }
-
     /**
-     * Prepara il payload (ottimizzando le immagini a max 2048px JPEG o leggendo i byte grezzi del PDF),
-     * invoca {@link GeminiClient#analyzeDocument} su un worker thread e instrada il risultato
-     * verso il flusso di verifica.
+     * Avvia l'analisi Gemini tramite {@link GeminiAnalysisService} (foreground service con barra
+     * di avanzamento in notifica e avviso al termine se l'utente esce dall'app).
      *
-     * @param compareMode {@code true} per confrontare col DB attuale (diff); {@code false} per sovrascrivere da zero.
+     * @param compareMode {@code true} per confrontare col DB attuale (diff); {@code false} per inizializzare.
      */
     private void startDocumentAnalysis(boolean compareMode) {
         UiKit ui = host.ui();
+        if (GeminiAnalysisService.isRunning() || isAnalyzing) {
+            return;
+        }
         if (selectedInputUri == null) {
-            ui.toast("Seleziona prima un PDF o una foto.");
+            ui.toast("Seleziona prima una foto.");
+            return;
+        }
+        String apiKey = host.getPrefs().getApiKey();
+        if (apiKey.isEmpty()) {
+            ui.toast("Inserisci la Gemini API Key nelle Impostazioni.");
+            return;
+        }
+
+        // Su Android 13+ chiedi il permesso notifiche una sola volta in modo semplice e non bloccante
+        if (Build.VERSION.SDK_INT >= 33
+                && !askedNotificationPermThisSession
+                && host.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            askedNotificationPermThisSession = true;
+            pendingCompareModeAfterPerm = compareMode;
+            host.requestPermissions(
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    MainActivity.REQ_POST_NOTIFICATIONS);
+            return;
+        }
+
+        launchBackgroundAnalysis(compareMode);
+    }
+
+    private void launchBackgroundAnalysis(boolean compareMode) {
+        UiKit ui = host.ui();
+        if (selectedInputUri == null || GeminiAnalysisService.isRunning()) {
             return;
         }
         String apiKey = host.getPrefs().getApiKey();
@@ -515,73 +562,86 @@ public class AiTabController {
         final Uri uri = selectedInputUri;
         final boolean isImg = selectedInputIsImage;
         final String fallbackMime = selectedInputMime;
+        final String srcName = selectedInputName != null ? selectedInputName : "";
         final String brand = host.getPrefs().getBrand();
 
+        GeminiAnalysisService.setListener(serviceListener);
+        boolean started = GeminiAnalysisService.startAnalysis(
+                host, uri, isImg, fallbackMime, srcName, apiKey, brand, compareMode);
+        if (!started) {
+            ui.toast("Impossibile avviare l'analisi. Riprova.");
+            return;
+        }
+
         isAnalyzing = true;
+        aiProgressValue = GeminiAnalysisService.getCurrentProgress();
+        aiProgressStage = GeminiAnalysisService.getCurrentStage();
         lastAiStatus = "";
         setKeepScreenOn(true);
-        startAiProgressTicker();
         host.renderActiveTab();
+    }
 
-        AppLogger.i("AI", "Avvio analisi (" + (isImg ? "foto" : "pdf") + ") - brand=" + brand);
-
-        host.getExecutor().execute(() -> {
-            try {
-                byte[] payloadBytes;
-                String mime;
-                if (isImg) {
-                    MediaHelper.PreparedPayload prepared =
-                            MediaHelper.prepareImageForAi(host, uri, fallbackMime);
-                    payloadBytes = prepared.bytes;
-                    mime = prepared.mimeType;
-                } else {
-                    payloadBytes = MediaHelper.readUriBytes(host, uri);
-                    mime = "application/pdf";
-                }
-
-                GeminiClient.AnalysisResult res =
-                        GeminiClient.analyzeDocument(payloadBytes, mime, apiKey, brand);
-
-                host.getMainHandler().post(() -> {
-                    stopAiProgressTicker();
-                    setKeepScreenOn(false);
-                    aiProgressValue = 100;
-                    aiProgressStage = "Completato!";
-                    if (aiProgressBar != null) aiProgressBar.setProgress(100);
-                    if (aiProgressPercentTv != null) aiProgressPercentTv.setText("100%");
-                    if (aiProgressStageTv != null) aiProgressStageTv.setText("Completato!");
-
-                    host.getMainHandler().postDelayed(() -> {
-                        isAnalyzing = false;
-                        String negNote = res.ignoredNegativeCount > 0
-                                ? " (" + res.ignoredNegativeCount + " ignorat"
-                                + (res.ignoredNegativeCount == 1 ? "o" : "i") + " perché < 0)"
-                                : "";
-
-                        if (res.items.isEmpty()) {
-                            lastAiStatus = "Nessun articolo valido trovato nel documento" + negNote + ".";
-                            host.renderActiveTab();
-                            ui.toast("Nessun articolo valido trovato" + negNote + ".");
-                            return;
-                        }
-                        lastAiStatus = "Estratti " + res.items.size() + " articoli" + negNote + ".";
-                        AppLogger.i("AI", "Estratti " + res.items.size() + " articoli" + negNote);
-                        host.renderActiveTab();
-                        handleAiExtractedList(res.items, compareMode);
-                    }, 220);
-                });
-            } catch (Exception e) {
-                AppLogger.e("AI", "Errore analisi documento", e);
-                host.getMainHandler().post(() -> {
-                    stopAiProgressTicker();
-                    setKeepScreenOn(false);
-                    isAnalyzing = false;
-                    lastAiStatus = "Errore: " + e.getMessage();
+    /** Consuma un eventuale risultato completato dal servizio in background e apre subito il riepilogo. */
+    public void consumePendingServiceOutcome() {
+        if (host.isFinishing() || host.isDestroyed()) {
+            return;
+        }
+        GeminiAnalysisService.PendingOutcome outcome = GeminiAnalysisService.consumePendingOutcome();
+        if (outcome == null) {
+            if (isAnalyzing && !GeminiAnalysisService.isRealAnalysisRunning()) {
+                isAnalyzing = false;
+                setKeepScreenOn(false);
+                if (host.isTabActive(MainActivity.TAB_AI)) {
                     host.renderActiveTab();
-                    ui.toast("Errore analisi: " + e.getMessage());
-                });
+                }
             }
-        });
+            return;
+        }
+
+        GeminiAnalysisService.cancelDoneNotification(host);
+        setKeepScreenOn(false);
+        isAnalyzing = false;
+        aiProgressValue = 100;
+        aiProgressStage = "Completato!";
+
+        if (selectedInputName == null && outcome.sourceName != null && !outcome.sourceName.isEmpty()) {
+            selectedInputName = outcome.sourceName;
+        }
+
+        UiKit ui = host.ui();
+        if (outcome.isError()) {
+            lastAiStatus = "Errore: " + outcome.errorMessage;
+            if (host.isTabActive(MainActivity.TAB_AI)) {
+                host.renderActiveTab();
+            }
+            ui.toast("Errore analisi: " + outcome.errorMessage);
+            return;
+        }
+
+        GeminiClient.AnalysisResult res = outcome.result;
+        if (res == null || res.items == null || res.items.isEmpty()) {
+            String negNote = (res != null && res.ignoredNegativeCount > 0)
+                    ? " (" + res.ignoredNegativeCount + " ignorat"
+                    + (res.ignoredNegativeCount == 1 ? "o" : "i") + " perché < 0)"
+                    : "";
+            lastAiStatus = "Nessun articolo valido trovato" + negNote + ".";
+            if (host.isTabActive(MainActivity.TAB_AI)) {
+                host.renderActiveTab();
+            }
+            ui.toast("Nessun articolo valido trovato" + negNote + ".");
+            return;
+        }
+
+        String negNote = res.ignoredNegativeCount > 0
+                ? " (" + res.ignoredNegativeCount + " ignorat"
+                + (res.ignoredNegativeCount == 1 ? "o" : "i") + " perché < 0)"
+                : "";
+        lastAiStatus = "Estratti " + res.items.size() + " articoli" + negNote + ".";
+        AppLogger.i("AI", "Estratti " + res.items.size() + " articoli" + negNote);
+        if (host.isTabActive(MainActivity.TAB_AI)) {
+            host.renderActiveTab();
+        }
+        handleAiExtractedList(res.items, outcome.compareMode);
     }
 
     /** Mantiene lo schermo attivo solo durante l'analisi AI per evitare che Android 15+ tagli il socket TCP. */
@@ -639,6 +699,7 @@ public class AiTabController {
                 String src = selectedInputName != null ? selectedInputName : "";
                 String lbl = "Verifica AI (nessuna modifica)";
                 db.saveSnapshotWithTimestamp(snapTime, lbl, brand, src, existing);
+                db.saveDiffEvent(snapTime, "AI_CHECK_UNCHANGED", "Verifica AI", brand, src, new ArrayList<>());
                 host.getSyncController().pushSnapshotAsync(snapTime, lbl, brand, src, existing);
                 clearSelectedInput();
                 ui.toast("Nessuna differenza: stock già identico (snapshot salvato).");
@@ -1030,14 +1091,53 @@ public class AiTabController {
             }
         }
 
+        // Mappa le quantità precedenti prima dell'applyDiff per registrare il delta esatto nel Diario
+        Map<Long, Integer> oldQtyById = new HashMap<>();
+        for (StockItem ex : db.getAllItems()) {
+            oldQtyById.put(ex.id, ex.quantita != null ? ex.quantita : 0);
+        }
+
         List<StockItem> deletedItems = db.getItemsByIds(toDeleteIds);
         db.applyDiff(toInsert, toUpdate, toDeleteIds);
 
-        String label = selectedInputIsImage ? "Aggiornamento Foto" : "Aggiornamento PDF";
+        String label = selectedInputIsImage ? "Confronto Foto" : "Confronto PDF";
         String sourceFile = selectedInputName != null ? selectedInputName : "";
         List<StockItem> postAll = db.getAllItems();
         long snapTime = System.currentTimeMillis();
         db.saveSnapshotWithTimestamp(snapTime, label, brand, sourceFile, postAll);
+
+        List<StockDbHelper.DiffChangeItem> diaryChanges = new ArrayList<>();
+        if (toUpdate != null) {
+            for (StockItem upd : toUpdate) {
+                int oldQ = oldQtyById.containsKey(upd.id) ? oldQtyById.get(upd.id) : 0;
+                int newQ = upd.quantita != null ? upd.quantita : 0;
+                if (newQ != oldQ) {
+                    diaryChanges.add(new StockDbHelper.DiffChangeItem(
+                            newQ > oldQ ? "INCREASE" : "DECREASE",
+                            upd.codiceProdotto, upd.nomeTelefono, upd.memoria, upd.colore,
+                            oldQ, newQ));
+                }
+            }
+        }
+        if (toInsert != null) {
+            for (StockItem ins : toInsert) {
+                int newQ = ins.quantita != null ? ins.quantita : 0;
+                diaryChanges.add(new StockDbHelper.DiffChangeItem(
+                        "NEW_ITEM",
+                        ins.codiceProdotto, ins.nomeTelefono, ins.memoria, ins.colore,
+                        0, newQ));
+            }
+        }
+        if (deletedItems != null) {
+            for (StockItem del : deletedItems) {
+                int oldQ = del.quantita != null ? del.quantita : 0;
+                diaryChanges.add(new StockDbHelper.DiffChangeItem(
+                        "REMOVED",
+                        del.codiceProdotto, del.nomeTelefono, del.memoria, del.colore,
+                        oldQ, 0));
+            }
+        }
+        db.saveDiffEvent(snapTime, "AI_DIFF", label, brand, sourceFile, diaryChanges);
 
         // Sincronizza diff incrementale + snapshot sul server DiamondSync se autenticato
         List<StockItem> upsertItems = new ArrayList<>();
@@ -1160,6 +1260,14 @@ public class AiTabController {
             List<StockItem> postAll = db.getAllItems();
             long snapTime = System.currentTimeMillis();
             db.saveSnapshotWithTimestamp(snapTime, label, brand, sourceFile, postAll);
+
+            List<StockDbHelper.DiffChangeItem> initChanges = new ArrayList<>();
+            for (StockItem it : items) {
+                int q = it.quantita != null ? it.quantita : 0;
+                initChanges.add(new StockDbHelper.DiffChangeItem(
+                        "NEW_ITEM", it.codiceProdotto, it.nomeTelefono, it.memoria, it.colore, 0, q));
+            }
+            db.saveDiffEvent(snapTime, "AI_INIT", label, brand, sourceFile, initChanges);
 
             host.getSyncController().pushFullStock(false);
             host.getSyncController().pushSnapshotAsync(snapTime, label, brand, sourceFile, postAll);
