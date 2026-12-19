@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -152,6 +153,67 @@ public class UiKit {
         lp.topMargin = dp(4);
         tv.setLayoutParams(lp);
         return tv;
+    }
+
+    /** Crea un badge tonale arrotondato Material 3 con icona vettoriale centrata. */
+    public FrameLayout createIconBadge(int iconRes, int bgColor, int iconTint, int boxDp, int iconDp, int radiusDp) {
+        FrameLayout badge = new FrameLayout(host);
+        badge.setBackground(ThemePalette.roundedRect(bgColor, 0, 0, dp(radiusDp)));
+        ImageView iv = new ImageView(host);
+        iv.setImageResource(iconRes);
+        iv.setColorFilter(iconTint);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp));
+        ivLp.gravity = Gravity.CENTER;
+        badge.addView(iv, ivLp);
+        badge.setLayoutParams(new LinearLayout.LayoutParams(dp(boxDp), dp(boxDp)));
+        return badge;
+    }
+
+    /**
+     * Crea un'intestazione di card Material 3 con badge icona tonale a sinistra (40dp)
+     * e titolo + sottotitolo puliti a destra.
+     */
+    public LinearLayout createSectionHeader(int iconRes, String title, String subtitle, int badgeBg, int iconTint) {
+        LinearLayout row = new LinearLayout(host);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout badge = createIconBadge(iconRes, badgeBg, iconTint, 40, 20, 14);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        bLp.rightMargin = dp(12);
+        row.addView(badge, bLp);
+
+        LinearLayout textCol = new LinearLayout(host);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.addView(sectionTitle(title));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView sub = sectionSubtitle(subtitle);
+            LinearLayout.LayoutParams sLp = (LinearLayout.LayoutParams) sub.getLayoutParams();
+            sLp.topMargin = dp(2);
+            textCol.addView(sub, sLp);
+        }
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    /** Crea un'intestazione compatta con badge icona (30dp) per le sotto-sezioni interne. */
+    public LinearLayout createSubHeader(int iconRes, String title, int badgeBg, int iconTint, int titleColor) {
+        LinearLayout row = new LinearLayout(host);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout badge = createIconBadge(iconRes, badgeBg, iconTint, 30, 16, 10);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        bLp.rightMargin = dp(10);
+        row.addView(badge, bLp);
+
+        TextView tv = new TextView(host);
+        tv.setText(title);
+        tv.setTextSize(14.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(titleColor);
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
     }
 
     /** Crea una Filter Chip pill Material 3 con ripple e sfondo tonale quando selezionata. */

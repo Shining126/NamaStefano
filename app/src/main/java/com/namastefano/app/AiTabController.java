@@ -215,16 +215,18 @@ public class AiTabController {
         boolean isStockEmpty = (currentDbCount == 0);
 
         LinearLayout scanCard = ui.createCard();
-        scanCard.addView(ui.sectionTitle(
+        scanCard.addView(ui.createSectionHeader(
+                R.drawable.ic_ai,
                 isStockEmpty
                         ? (pdfAllowed ? "Inizializza giacenza (Foto o PDF)" : "Inizializza giacenza")
-                        : "Confronta giacenza"));
-        scanCard.addView(ui.sectionSubtitle(
+                        : "Confronta giacenza",
                 "Brand: " + prefs.getBrand()
                         + "  •  In stock: " + currentDbCount
                         + (pdfAllowed
                         ? "\nScatta una foto del foglio, sceglila dalla galleria o carica un PDF."
-                        : "\nScatta una foto del foglio o sceglila dalla galleria.")));
+                        : "\nScatta una foto del foglio o sceglila dalla galleria."),
+                palette.primaryContainer,
+                palette.onPrimaryContainer));
 
         LinearLayout fileBox = new LinearLayout(host);
         fileBox.setOrientation(LinearLayout.VERTICAL);

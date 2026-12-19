@@ -43,6 +43,7 @@ public class PrefsManager {
     private static final String KEY_USER_AVATAR_HASH = "user_avatar_hash";
     private static final String KEY_USER_AVATAR_UPDATED_AT = "user_avatar_updated_at";
     private static final String KEY_PRIVACY_CONSENT = "privacy_consent_accepted";
+    private static final String KEY_DONT_ASK_NOTIFICATIONS = "dont_ask_notifications";
     private static final String KEY_DIAMDSYNC_SERVER = "diamdsync_server_url";
     private static final String KEY_DIAMDSYNC_EMAIL = "diamdsync_email";
     private static final String KEY_DIAMDSYNC_USER_LEGACY = "diamdsync_username";
@@ -289,6 +290,15 @@ public class PrefsManager {
 
     public void setPrivacyConsentAccepted(boolean accepted) {
         prefs.edit().putBoolean(KEY_PRIVACY_CONSENT, accepted).apply();
+    }
+
+    /** Indica se l'utente ha spuntato "Non chiedermelo più" nel pop-up notifiche all'avvio. */
+    public boolean isDontAskNotifications() {
+        return prefs.getBoolean(KEY_DONT_ASK_NOTIFICATIONS, false);
+    }
+
+    public void setDontAskNotifications(boolean dontAsk) {
+        prefs.edit().putBoolean(KEY_DONT_ASK_NOTIFICATIONS, dontAsk).apply();
     }
 
     /**

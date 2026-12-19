@@ -1,7 +1,13 @@
 package com.namastefano.app;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.NotificationManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -11,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -18,6 +25,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -62,6 +71,10 @@ public class MainActivity extends Activity {
     static final int REQ_IMPORT_BACKUP_ZIP = 1011;
     static final int REQ_WIZARD_IMPORT_ZIP = 1012;
     static final int REQ_POST_NOTIFICATIONS = 1013;
+    static final int REQ_WIZARD_NOTIFICATIONS = 1014;
+    static final int REQ_STARTUP_NOTIFICATIONS = 1015;
+    static final int REQ_SETTINGS_NOTIFICATIONS = 1016;
+    static final int REQ_SETTINGS_GALLERY = 1017;
 
     static final String AI_STUDIO_KEYS_URL = "https://aistudio.google.com/api-keys";
 
@@ -95,6 +108,9 @@ public class MainActivity extends Activity {
     // Contatore per il triplo tap sul titolo "Diamond Stock IA" (apre Unit Test in Debug Mode)
     private int titleTapCount = 0;
     private long lastTitleTapMs = 0L;
+    private boolean startupNotifChecked = false;
+    private boolean refreshSettingsOnResume = false;
+    private long lastPermRequestMs = 0L;
 
     private LinearLayout rootLayout;
     private FrameLayout contentContainer;
@@ -180,6 +196,12 @@ public class MainActivity extends Activity {
             }
             aiController.syncWithBackgroundService();
         }
+        if (refreshSettingsOnResume) {
+            refreshSettingsOnResume = false;
+            if (rootLayout != null && activeTab == TAB_SETTINGS) {
+                renderActiveTab();
+            }
+        }
     }
 
     @Override
@@ -194,9 +216,181 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean granted = grantResults != null && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        boolean fastAutoDeny = !granted && (System.currentTimeMillis() - lastPermRequestMs) < 350L;
+
         if (requestCode == REQ_POST_NOTIFICATIONS && aiController != null) {
             aiController.onNotificationPermissionResult();
+        } else if (requestCode == REQ_WIZARD_NOTIFICATIONS && onboardingController != null) {
+            if (granted) {
+                prefs.setDontAskNotifications(false);
+            }
+            onboardingController.onWizardNotificationPermissionResult();
+        } else if (requestCode == REQ_STARTUP_NOTIFICATIONS) {
+            if (granted) {
+                prefs.setDontAskNotifications(false);
+                uiKit.toast("Notifiche attivate!");
+            } else if (fastAutoDeny) {
+                // Il sistema non ha mostrato il dialog (bloccato in precedenza): apri le impostazioni notifiche
+                openAppNotificationSettings();
+            }
+        } else if (requestCode == REQ_SETTINGS_NOTIFICATIONS) {
+            if (granted) {
+                prefs.setDontAskNotifications(false);
+                uiKit.toast("Notifiche attivate!");
+            } else if (fastAutoDeny) {
+                openAppNotificationSettings();
+            }
+            if (activeTab == TAB_SETTINGS && rootLayout != null) {
+                renderActiveTab();
+            }
+        } else if (requestCode == REQ_SETTINGS_GALLERY) {
+            if (granted) {
+                uiKit.toast("Accesso alla galleria consentito");
+            } else if (fastAutoDeny) {
+                openAppSystemPermissions();
+            }
+            if (activeTab == TAB_SETTINGS && rootLayout != null) {
+                renderActiveTab();
+            }
         }
+    }
+
+    // ==================== GESTIONE PERMESSI (NOTIFICHE & GALLERIA) ====================
+
+    /** Restituisce {@code true} se le notifiche sono effettivamente abilitate a livello di sistema e runtime. */
+    boolean areNotificationsEnabled() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        return nm == null || nm.areNotificationsEnabled();
+    }
+
+    /** Restituisce {@code true} se il permesso diretto alla galleria/immagini è concesso. */
+    boolean isGalleryPermissionGranted() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED) {
+                return true;
+            }
+            if (Build.VERSION.SDK_INT >= 34
+                    && checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+                    == PackageManager.PERMISSION_GRANTED) {
+                return true;
+            }
+            return false;
+        }
+        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Richiede il permesso notifiche su Android 13+ oppure apre le impostazioni notifiche dell'app. */
+    void requestNotificationPermission(int reqCode) {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            lastPermRequestMs = System.currentTimeMillis();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, reqCode);
+        } else {
+            openAppNotificationSettings();
+        }
+    }
+
+    /** Richiede il permesso galleria/foto oppure apre le impostazioni permessi di sistema. */
+    void requestGalleryPermission() {
+        String perm = (Build.VERSION.SDK_INT >= 33)
+                ? Manifest.permission.READ_MEDIA_IMAGES
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            lastPermRequestMs = System.currentTimeMillis();
+            requestPermissions(new String[]{perm}, REQ_SETTINGS_GALLERY);
+        } else {
+            openAppSystemPermissions();
+        }
+    }
+
+    /** Apre la schermata di sistema dedicata alle notifiche di NamaStefano. */
+    void openAppNotificationSettings() {
+        refreshSettingsOnResume = true;
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(intent);
+        } catch (Exception e) {
+            openAppSystemPermissions();
+        }
+    }
+
+    /** Apre la schermata Info app / Permessi di sistema per modificare qualsiasi autorizzazione. */
+    void openAppSystemPermissions() {
+        refreshSettingsOnResume = true;
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.fromParts("package", getPackageName(), null));
+            startActivity(intent);
+        } catch (Exception e) {
+            uiKit.toast("Impossibile aprire le impostazioni di sistema.");
+        }
+    }
+
+    /**
+     * All'avvio dell'app controlla se le notifiche sono attive: se sono disattivate e l'utente
+     * non ha spuntato "Non chiedermelo più", mostra un pop-up semplice per attivarle.
+     */
+    private void maybePromptNotificationsOnStartup() {
+        if (startupNotifChecked) return;
+        startupNotifChecked = true;
+        if (areNotificationsEnabled() || prefs.isDontAskNotifications() || GeminiAnalysisService.hasPendingOutcome()) {
+            return;
+        }
+        mainHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || areNotificationsEnabled() || prefs.isDontAskNotifications()) {
+                return;
+            }
+            LinearLayout box = uiKit.createDialogContainer("Attiva le notifiche");
+
+            TextView msg = new TextView(this);
+            msg.setText("Attiva le notifiche per vedere l'avanzamento dell'analisi e sapere subito quando è pronta, anche se chiudi l'app.");
+            msg.setTextColor(palette.textSecondary);
+            msg.setTextSize(13.5f);
+            msg.setLineSpacing(uiKit.dp(2), 1f);
+            box.addView(msg);
+
+            CheckBox dontAskCb = new CheckBox(this);
+            dontAskCb.setText("Non chiedermelo più");
+            dontAskCb.setTextColor(palette.textPrimary);
+            dontAskCb.setTextSize(13);
+            dontAskCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
+            LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cbLp.topMargin = uiKit.dp(12);
+            box.addView(dontAskCb, cbLp);
+
+            AlertDialog dialog = uiKit.showThemedDialog(box, true);
+
+            LinearLayout btnRow = uiKit.createDialogButtonRow();
+            Button laterBtn = uiKit.createSecondaryButton("Più tardi");
+            laterBtn.setOnClickListener(v -> {
+                if (dontAskCb.isChecked()) {
+                    prefs.setDontAskNotifications(true);
+                }
+                dialog.dismiss();
+            });
+
+            Button enableBtn = uiKit.createPrimaryButton("Attiva");
+            enableBtn.setOnClickListener(v -> {
+                if (dontAskCb.isChecked()) {
+                    prefs.setDontAskNotifications(true);
+                }
+                dialog.dismiss();
+                requestNotificationPermission(REQ_STARTUP_NOTIFICATIONS);
+            });
+
+            uiKit.addTwoButtons(btnRow, laterBtn, enableBtn);
+            box.addView(btnRow);
+        }, 450L);
     }
 
     /** Riceve l'Intent di ritorno dal {@link android.content.pm.PackageInstaller} o dalla notifica AI (launchMode singleTop). */
@@ -347,6 +541,7 @@ public class MainActivity extends Activity {
         if (prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated()) {
             syncController.syncNow(true);
         }
+        maybePromptNotificationsOnStartup();
     }
 
     /** Gestisce l'attivazione/disattivazione della Modalità Debug ricostruendo shell, banner e barra inferiore. */

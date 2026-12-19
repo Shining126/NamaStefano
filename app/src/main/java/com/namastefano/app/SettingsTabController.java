@@ -153,7 +153,14 @@ public class SettingsTabController {
         topBlocks.add(styleBlock);
         col.addView(styleBlock.view);
 
-        // 3) Backup e Trasferimento (.zip con .conf + .xlsx)
+        // 3) Permessi (Notifiche + Galleria/Foto)
+        LinearLayout permCard = buildPermissionsCard();
+        topBlocks.add(new SearchBlock(
+                permCard,
+                "permessi autorizzazioni notifiche galleria foto immagini media accesso"));
+        col.addView(permCard);
+
+        // 4) Backup e Trasferimento (.zip con .conf + .xlsx)
         LinearLayout backupZipCard = buildBackupZipCard();
         topBlocks.add(new SearchBlock(
                 backupZipCard,
@@ -394,7 +401,12 @@ public class SettingsTabController {
         UiKit ui = host.ui();
 
         LinearLayout card = ui.createCard();
-        card.addView(ui.sectionTitle("Profilo & Identità"));
+        card.addView(ui.createSectionHeader(
+                R.drawable.ic_person,
+                "Profilo & Identità",
+                "Nome, avatar e brand attivo",
+                palette.primaryContainer,
+                palette.onPrimaryContainer));
 
         LinearLayout profileHeader = new LinearLayout(host);
         profileHeader.setOrientation(LinearLayout.HORIZONTAL);
@@ -551,23 +563,17 @@ public class SettingsTabController {
         headerRow.setClickable(true);
         headerRow.setFocusable(true);
 
-        LinearLayout titleCol = new LinearLayout(host);
-        titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.addView(ui.sectionTitle("Impostazioni di Stile"));
-        String themeLabel = PrefsManager.THEME_AUTO.equals(prefs.getTheme())
-                ? ("Predefinito (" + (palette.isLight ? "Chiaro" : "Scuro") + ")")
-                : prefs.getTheme();
-        titleCol.addView(ui.sectionSubtitle("Tema attivo: " + themeLabel + "  •  Temi e 30 colori"));
-
-        headerRow.addView(titleCol, new LinearLayout.LayoutParams(
+        String themeLabel = friendlyThemeName(prefs.getTheme(), palette.isLight);
+        LinearLayout titleWrap = ui.createSectionHeader(
+                R.drawable.ic_palette,
+                "Impostazioni di Stile",
+                "Tema: " + themeLabel + "  •  30 colori",
+                palette.secondaryContainer,
+                palette.onSecondaryContainer);
+        headerRow.addView(titleWrap, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView arrowTv = new TextView(host);
-        arrowTv.setText(styleExpanded ? "▾" : "▸");
-        arrowTv.setTextSize(20);
-        arrowTv.setTypeface(Typeface.DEFAULT_BOLD);
-        arrowTv.setTextColor(palette.textSecondary);
-        arrowTv.setPadding(ui.dp(10), ui.dp(4), ui.dp(4), ui.dp(4));
+        final TextView arrowTv = createChevronBadge(styleExpanded);
         headerRow.addView(arrowTv);
 
         styleCard.addView(headerRow);
@@ -609,18 +615,128 @@ public class SettingsTabController {
         return block;
     }
 
-    // ==================== 3) BACKUP E TRASFERIMENTO (.ZIP) ====================
+    // ==================== 3) PERMESSI (NOTIFICHE & GALLERIA) ====================
+
+    /** Card dedicata ai permessi dell'app: stato live e gestione rapida di Notifiche e Galleria. */
+    private LinearLayout buildPermissionsCard() {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        boolean notifOn = host.areNotificationsEnabled();
+        boolean galleryOn = host.isGalleryPermissionGranted();
+
+        LinearLayout card = ui.createCard();
+        card.addView(ui.createSectionHeader(
+                R.drawable.ic_shield,
+                "Permessi",
+                "Notifiche e accesso alla galleria",
+                palette.primaryContainer,
+                palette.onPrimaryContainer));
+
+        LinearLayout notifRow = buildPermissionRow(
+                R.drawable.ic_notifications,
+                "Notifiche",
+                notifOn ? "Attive" : "Disattivate",
+                notifOn,
+                notifOn ? "Gestisci" : "Attiva",
+                v -> {
+                    if (host.areNotificationsEnabled()) {
+                        host.openAppNotificationSettings();
+                    } else {
+                        host.requestNotificationPermission(MainActivity.REQ_SETTINGS_NOTIFICATIONS);
+                    }
+                });
+        LinearLayout.LayoutParams nrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nrLp.topMargin = ui.dp(12);
+        card.addView(notifRow, nrLp);
+
+        LinearLayout galleryRow = buildPermissionRow(
+                R.drawable.ic_photo_library,
+                "Galleria e Foto",
+                galleryOn ? "Consentito" : "Non consentito",
+                galleryOn,
+                galleryOn ? "Gestisci" : "Consenti",
+                v -> {
+                    if (host.isGalleryPermissionGranted()) {
+                        host.openAppSystemPermissions();
+                    } else {
+                        host.requestGalleryPermission();
+                    }
+                });
+        LinearLayout.LayoutParams grLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        grLp.topMargin = ui.dp(8);
+        card.addView(galleryRow, grLp);
+
+        return card;
+    }
+
+    private LinearLayout buildPermissionRow(int iconRes, String title, String statusText,
+                                            boolean granted, String actionLabel, View.OnClickListener onClick) {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        LinearLayout row = new LinearLayout(host);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        row.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(16)));
+
+        int green = Color.parseColor("#16A34A");
+        android.widget.FrameLayout iconBadge = ui.createIconBadge(
+                iconRes,
+                granted ? ThemePalette.withAlpha(green, 34) : palette.secondaryContainer,
+                granted ? green : palette.onSecondaryContainer,
+                34, 18, 12);
+        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34));
+        ibLp.rightMargin = ui.dp(10);
+        row.addView(iconBadge, ibLp);
+
+        LinearLayout textCol = new LinearLayout(host);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView titleTv = new TextView(host);
+        titleTv.setText(title);
+        titleTv.setTextSize(14);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextColor(palette.textPrimary);
+        textCol.addView(titleTv);
+
+        TextView statusTv = new TextView(host);
+        statusTv.setText(statusText);
+        statusTv.setTextSize(12);
+        statusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        statusTv.setTextColor(granted ? green : palette.danger);
+        textCol.addView(statusTv);
+
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button actionBtn = ui.createCompactActionButton(
+                actionLabel,
+                granted ? palette.secondaryContainer : palette.accent,
+                granted ? palette.onSecondaryContainer : palette.accentText);
+        actionBtn.setOnClickListener(onClick);
+        row.addView(actionBtn);
+
+        return row;
+    }
+
+    // ==================== 4) BACKUP E TRASFERIMENTO (.ZIP) ====================
 
     /** Widget principale per esportare o importare il pacchetto .zip completo (.conf + .xlsx). */
     private LinearLayout buildBackupZipCard() {
+        ThemePalette palette = host.getPalette();
         UiKit ui = host.ui();
         int itemCount = host.getDb().getAllItems().size();
 
         LinearLayout card = ui.createCard();
-        card.addView(ui.sectionTitle("Backup e Trasferimento"));
-        card.addView(ui.sectionSubtitle(
-                "Esporta o importa in un unico file .zip con impostazioni e inventario ("
-                        + itemCount + " articoli )"));
+        card.addView(ui.createSectionHeader(
+                R.drawable.ic_backup,
+                "Backup e Trasferimento",
+                "Archivio unico .zip con impostazioni e stock (" + itemCount + " articoli)",
+                palette.primaryContainer,
+                palette.onPrimaryContainer));
 
         LinearLayout btnRow = new LinearLayout(host);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -648,10 +764,14 @@ public class SettingsTabController {
         UpdateController updater = host.getUpdateController();
 
         LinearLayout updateCard = ui.createCard();
-        updateCard.addView(ui.sectionTitle("Aggiornamento app"));
-        String verStr = "Versione installata: v" + AppUpdater.getInstalledVersionName(host)
+        String verStr = "Installata: v" + AppUpdater.getInstalledVersionName(host)
                 + " (build " + AppUpdater.getInstalledVersionCode(host) + ")";
-        updateCard.addView(ui.sectionSubtitle(verStr));
+        updateCard.addView(ui.createSectionHeader(
+                R.drawable.ic_update,
+                "Aggiornamento app",
+                verStr,
+                palette.secondaryContainer,
+                palette.onSecondaryContainer));
 
         CheckBox autoCheckCb = new CheckBox(host);
         autoCheckCb.setText("Controlla automaticamente all'avvio");
@@ -710,29 +830,19 @@ public class SettingsTabController {
         headerRow.setClickable(true);
         headerRow.setFocusable(true);
 
-        LinearLayout titleCol = new LinearLayout(host);
-        titleCol.setOrientation(LinearLayout.VERTICAL);
-
-        titleCol.addView(ui.sectionTitle("Impostazioni avanzate"));
-
-        TextView subTv = ui.sectionSubtitle(
-                prefs.isDebugMode()
-                        ? "Debug Mode ATTIVA  •  API Key, Diamond Sync System, URL OTA, .conf, CSV/Excel, Snapshot, Log e Cheats"
-                        : "API Key Gemini, Diamond Sync System, URL OTA, .conf, CSV/Excel, Snapshot, Debug, Log e Cheats");
-        if (prefs.isDebugMode()) {
-            subTv.setTextColor(palette.danger);
-        }
-        titleCol.addView(subTv);
-
-        headerRow.addView(titleCol, new LinearLayout.LayoutParams(
+        boolean dbgOn = prefs.isDebugMode();
+        LinearLayout advHead = ui.createSectionHeader(
+                R.drawable.ic_tune,
+                "Impostazioni avanzate",
+                dbgOn
+                        ? "Debug Mode ATTIVA  •  API Key, Sync, Dati, Snapshot e Log"
+                        : "API Key, Sync, Dati, Snapshot, Debug e Cheats",
+                dbgOn ? palette.dangerContainer : palette.primaryContainer,
+                dbgOn ? palette.onDangerContainer : palette.onPrimaryContainer);
+        headerRow.addView(advHead, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView arrowTv = new TextView(host);
-        arrowTv.setText(advancedExpanded ? "▾" : "▸");
-        arrowTv.setTextSize(20);
-        arrowTv.setTypeface(Typeface.DEFAULT_BOLD);
-        arrowTv.setTextColor(palette.textSecondary);
-        arrowTv.setPadding(ui.dp(10), ui.dp(4), ui.dp(4), ui.dp(4));
+        final TextView arrowTv = createChevronBadge(advancedExpanded);
         headerRow.addView(arrowTv);
 
         advCard.addView(headerRow);
@@ -752,7 +862,8 @@ public class SettingsTabController {
 
         // --- Riquadro 1: Gemini API Key ---
         LinearLayout apiBox = createSubBox(palette.border, 0);
-        apiBox.addView(subBoxTitle("Gemini API Key", palette.textPrimary));
+        apiBox.addView(ui.createSubHeader(R.drawable.ic_key, "Gemini API Key",
+                palette.primaryContainer, palette.onPrimaryContainer, palette.textPrimary));
         apiBox.addView(ui.sectionSubtitle(
                 "Salvata solo localmente. Il servizio Google Gemini è gratuito fino ai limiti di quota Google; oltre tali limiti si applicano le tariffe Google."));
 
@@ -823,7 +934,8 @@ public class SettingsTabController {
 
         // --- Riquadro OTA: URL sorgente aggiornamenti (spostato in Impostazioni avanzate) ---
         LinearLayout otaUrlBox = createSubBox(palette.border, 12);
-        otaUrlBox.addView(subBoxTitle("URL Aggiornamenti (OTA)", palette.textPrimary));
+        otaUrlBox.addView(ui.createSubHeader(R.drawable.ic_link, "URL Aggiornamenti (OTA)",
+                palette.secondaryContainer, palette.onSecondaryContainer, palette.textPrimary));
         otaUrlBox.addView(ui.sectionSubtitle(
                 "Indirizzo remoto del file version.json oppure endpoint GitHub Releases (/releases/latest):"));
 
@@ -871,7 +983,8 @@ public class SettingsTabController {
 
         // --- Riquadro 3: Configurazione (.conf) ---
         LinearLayout confBox = createSubBox(palette.border, 12);
-        confBox.addView(subBoxTitle("Importa / Esporta impostazioni (.conf)", palette.textPrimary));
+        confBox.addView(ui.createSubHeader(R.drawable.ic_description, "Impostazioni (.conf)",
+                palette.primaryContainer, palette.onPrimaryContainer, palette.textPrimary));
         confBox.addView(ui.sectionSubtitle(
                 "Trasferisci tutte le impostazioni (profilo, API Key, tema, brand e URL OTA) tramite file .conf."));
 
@@ -893,7 +1006,8 @@ public class SettingsTabController {
 
         // --- Riquadro 4: Dati grezzi / Database locale (CSV / Excel) ---
         LinearLayout dbBox = createSubBox(palette.border, 12);
-        dbBox.addView(subBoxTitle("Dati grezzi (CSV / Excel)", palette.textPrimary));
+        dbBox.addView(ui.createSubHeader(R.drawable.ic_stock, "Dati grezzi (CSV / Excel)",
+                palette.secondaryContainer, palette.onSecondaryContainer, palette.textPrimary));
         int totalRows = db.getAllItems().size();
         dbBox.addView(ui.sectionSubtitle(
                 "Articoli salvati sul telefono: " + totalRows
@@ -917,7 +1031,8 @@ public class SettingsTabController {
 
         // --- Riquadro 5: Recupero (Snapshot) ---
         LinearLayout snapBox = createSubBox(palette.border, 12);
-        snapBox.addView(subBoxTitle("Recupero (Snapshot)", palette.textPrimary));
+        snapBox.addView(ui.createSubHeader(R.drawable.ic_history, "Recupero (Snapshot)",
+                palette.primaryContainer, palette.onPrimaryContainer, palette.textPrimary));
         int snapCount = db.getSnapshotCount();
         long snapBytes = db.getSnapshotsTotalBytes();
         String snapSizeStr = String.format(Locale.ITALY, "%.1f KB", snapBytes / 1024.0);
@@ -947,7 +1062,10 @@ public class SettingsTabController {
 
         // --- Riquadro 6: Modalità Debug ---
         LinearLayout debugBox = createSubBox(prefs.isDebugMode() ? palette.danger : palette.border, 12);
-        debugBox.addView(subBoxTitle("Debug", prefs.isDebugMode() ? palette.danger : palette.textPrimary));
+        debugBox.addView(ui.createSubHeader(R.drawable.ic_debug, "Debug",
+                prefs.isDebugMode() ? palette.dangerContainer : palette.secondaryContainer,
+                prefs.isDebugMode() ? palette.onDangerContainer : palette.onSecondaryContainer,
+                prefs.isDebugMode() ? palette.danger : palette.textPrimary));
 
         CheckBox debugCb = new CheckBox(host);
         debugCb.setText("Modalità Debug");
@@ -974,7 +1092,8 @@ public class SettingsTabController {
 
         // --- Riquadro 7: File di log ---
         LinearLayout logBox = createSubBox(palette.border, 12);
-        logBox.addView(subBoxTitle("File di log", palette.textPrimary));
+        logBox.addView(ui.createSubHeader(R.drawable.ic_description, "File di log",
+                palette.secondaryContainer, palette.onSecondaryContainer, palette.textPrimary));
 
         CheckBox logCb = new CheckBox(host);
         logCb.setText("Salva file di log sul telefono");
@@ -1072,7 +1191,8 @@ public class SettingsTabController {
 
         boolean connected = prefs.isDiamdSyncAuthenticated();
         LinearLayout box = createSubBox(connected ? palette.accent : palette.border, 12);
-        box.addView(subBoxTitle("Diamond Sync System", palette.textPrimary));
+        box.addView(ui.createSubHeader(R.drawable.ic_cloud_sync, "Diamond Sync System",
+                palette.primaryContainer, palette.onPrimaryContainer, palette.textPrimary));
 
         if (!connected) {
             box.addView(ui.sectionSubtitle(
@@ -1425,6 +1545,15 @@ public class SettingsTabController {
         headerRow.setClickable(true);
         headerRow.setFocusable(true);
 
+        LinearLayout badgeWrap = new LinearLayout(host);
+        badgeWrap.setOrientation(LinearLayout.HORIZONTAL);
+        badgeWrap.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.FrameLayout cheatBadge = ui.createIconBadge(
+                R.drawable.ic_ai, palette.primaryContainer, palette.onPrimaryContainer, 30, 16, 10);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30));
+        cbLp.rightMargin = ui.dp(10);
+        badgeWrap.addView(cheatBadge, cbLp);
+
         LinearLayout titleCol = new LinearLayout(host);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.addView(subBoxTitle("Cheats", palette.textPrimary));
@@ -1442,16 +1571,12 @@ public class SettingsTabController {
         subTv.setTextSize(12);
         refreshCheatsSub.run();
         titleCol.addView(subTv);
+        badgeWrap.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        headerRow.addView(titleCol, new LinearLayout.LayoutParams(
+        headerRow.addView(badgeWrap, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView arrowTv = new TextView(host);
-        arrowTv.setText(cheatsExpanded ? "▾" : "▸");
-        arrowTv.setTextSize(18);
-        arrowTv.setTypeface(Typeface.DEFAULT_BOLD);
-        arrowTv.setTextColor(palette.textSecondary);
-        arrowTv.setPadding(ui.dp(8), ui.dp(2), ui.dp(2), ui.dp(2));
+        final TextView arrowTv = createChevronBadge(cheatsExpanded);
         headerRow.addView(arrowTv);
 
         cheatsBox.addView(headerRow);
@@ -1509,20 +1634,54 @@ public class SettingsTabController {
 
     /** Costruisce la card compatta con il pulsante Info su versione, autore e licenza Apache 2.0. */
     private LinearLayout buildInfoCard() {
+        ThemePalette palette = host.getPalette();
         UiKit ui = host.ui();
         LinearLayout card = ui.createCard();
-        card.addView(ui.sectionTitle("Informazioni"));
-        card.addView(ui.sectionSubtitle(
+        card.addView(ui.createSectionHeader(
+                R.drawable.ic_info,
+                "Informazioni",
                 "NamaStefano v" + AppUpdater.getInstalledVersionName(host)
-                        + " (build " + AppUpdater.getInstalledVersionCode(host) + ")  •  Apache License 2.0"));
+                        + " (build " + AppUpdater.getInstalledVersionCode(host) + ")  •  Apache 2.0",
+                palette.secondaryContainer,
+                palette.onSecondaryContainer));
 
         Button infoBtn = ui.createSecondaryButton("Info app & Licenza");
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = ui.dp(10);
+        lp.topMargin = ui.dp(12);
         infoBtn.setOnClickListener(v -> showAppInfoDialog());
         card.addView(infoBtn, lp);
         return card;
+    }
+
+    /** Crea una freccia circolare discreta per le sezioni espandibili. */
+    private TextView createChevronBadge(boolean expanded) {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+        TextView arrow = new TextView(host);
+        arrow.setText(expanded ? "▾" : "▸");
+        arrow.setTextSize(16);
+        arrow.setTypeface(Typeface.DEFAULT_BOLD);
+        arrow.setTextColor(palette.textSecondary);
+        arrow.setGravity(Gravity.CENTER);
+        arrow.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(14)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28));
+        lp.leftMargin = ui.dp(8);
+        arrow.setLayoutParams(lp);
+        return arrow;
+    }
+
+    /** Converte la chiave interna del tema in un'etichetta leggibile in italiano. */
+    private String friendlyThemeName(String key, boolean isLight) {
+        if (PrefsManager.THEME_AUTO.equals(key)) return "Predefinito (" + (isLight ? "Chiaro" : "Scuro") + ")";
+        if (PrefsManager.THEME_DARK.equals(key)) return "Dark Mode";
+        if (PrefsManager.THEME_LIGHT.equals(key)) return "Light Mode";
+        if (PrefsManager.THEME_PURPLE.equals(key)) return "Purple Mode";
+        if (PrefsManager.THEME_ORANGE.equals(key)) return "Orange Mode";
+        if (PrefsManager.THEME_CELESTIAL.equals(key)) return "Celestial Mode";
+        if (PrefsManager.THEME_DARK_CUSTOM.equals(key)) return "Dark + Colore";
+        if (PrefsManager.THEME_LIGHT_CUSTOM.equals(key)) return "Light + Colore";
+        return key;
     }
 
     /** Mostra il dialog Info con versione, autore, nota privacy Gemini e licenza Apache 2.0. */

@@ -73,12 +73,12 @@ public class RoadmapTabController {
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(28));
 
-        // 1) Barra di ricerca standalone in stile Impostazioni (pill pulita, niente card pesante)
+        // 1) Barra di ricerca standalone Material 3 Pill (coerente con Stock e Impostazioni)
         LinearLayout searchWrap = new LinearLayout(host);
         searchWrap.setOrientation(LinearLayout.HORIZONTAL);
         searchWrap.setGravity(Gravity.CENTER_VERTICAL);
-        searchWrap.setPadding(ui.dp(14), ui.dp(4), ui.dp(10), ui.dp(4));
-        searchWrap.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(28)));
+        searchWrap.setPadding(ui.dp(16), ui.dp(4), ui.dp(10), ui.dp(4));
+        searchWrap.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(28)));
 
         ImageView searchIc = new ImageView(host);
         searchIc.setImageResource(R.drawable.ic_search);
@@ -209,10 +209,14 @@ public class RoadmapTabController {
 
         if (dayTimestamps.isEmpty()) {
             LinearLayout emptyBox = ui.createCard();
-            emptyBox.addView(ui.sectionTitle(allEvents.isEmpty() ? "Nessun movimento registrato" : "Nessun risultato"));
-            emptyBox.addView(ui.sectionSubtitle(allEvents.isEmpty()
-                    ? "Qui compariranno giorno per giorno tutte le variazioni di giacenza non appena eseguirai un confronto o modificherai lo stock."
-                    : "Nessun modello o data corrisponde alla ricerca \"" + searchQuery + "\"."));
+            emptyBox.addView(ui.createSectionHeader(
+                    R.drawable.ic_roadmap,
+                    allEvents.isEmpty() ? "Nessun movimento registrato" : "Nessun risultato",
+                    allEvents.isEmpty()
+                            ? "Qui compariranno giorno per giorno tutte le variazioni di giacenza."
+                            : "Nessun modello o data corrisponde a \"" + searchQuery + "\".",
+                    palette.secondaryContainer,
+                    palette.onSecondaryContainer));
             timelineHost.addView(emptyBox);
             return;
         }
@@ -382,16 +386,16 @@ public class RoadmapTabController {
         }
         card.addView(leftCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Pillole delta aggregate a destra: somma tutte le uscite (-X) e tutte le entrate (+Y) del giorno
+        // Pillole delta aggregate a destra: uscite/vendite (-X) in VERDE, entrate/carichi (+Y) in ROSSO
         LinearLayout deltasRow = new LinearLayout(host);
         deltasRow.setOrientation(LinearLayout.HORIZONTAL);
         deltasRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
 
         if (grp.totalNeg < 0) {
-            deltasRow.addView(createDeltaPill(String.valueOf(grp.totalNeg), Color.parseColor("#DC2626")));
+            deltasRow.addView(createDeltaPill(String.valueOf(grp.totalNeg), Color.parseColor("#16A34A")));
         }
         if (grp.totalPos > 0) {
-            TextView posPill = createDeltaPill("+" + grp.totalPos, Color.parseColor("#16A34A"));
+            TextView posPill = createDeltaPill("+" + grp.totalPos, Color.parseColor("#DC2626"));
             LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (deltasRow.getChildCount() > 0) pLp.leftMargin = ui.dp(6);

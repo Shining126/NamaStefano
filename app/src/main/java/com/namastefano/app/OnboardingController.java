@@ -336,12 +336,16 @@ public class OnboardingController {
         showOnboardingStep(step, 0);
     }
 
+    /** Chiamato da {@link MainActivity} dopo la risposta dell'utente al permesso notifiche nello step 5. */
+    public void onWizardNotificationPermissionResult() {
+        showOnboardingStep(6, 1);
+    }
+
     /**
      * Renderizza un passaggio del wizard in stile Google Pixel Material 3 Expressive.
      *
-     * @param step       0 = Profilo Nome/Cognome, 1 = Scelta recupero dati,
-     *                   2 = Recupero da File (.zip) o Diamond Sync System (solo se scelto Sì),
-     *                   3 = Brand, 4 = Stile/Tema, 5 = Privacy Gemini, 6 = Gemini API Key.
+     * @param step       0 = Scelta recupero dati, 1 = Recupero da File (.zip) o Diamond Sync System,
+     *                   2 = Profilo, 3 = Brand, 4 = Stile/Tema, 5 = Notifiche, 6 = Privacy Gemini, 7 = Gemini API Key.
      * @param animateDir direzione transizione orizzontale (+1 avanti, -1 indietro, 0 nessuna animazione).
      */
     private void showOnboardingStep(int step, int animateDir) {
@@ -359,12 +363,12 @@ public class OnboardingController {
             recoveryCreateAccountMode = false;
             accountCreatedInStep1 = false;
         }
-        if (step > 6) {
+        if (step > 7) {
             finishOnboarding(prefs.isDiamdSyncAuthenticated());
             return;
         }
 
-        final int totalVisualSteps = (step == 1 && !recoveryCreateAccountMode) ? 2 : 6;
+        final int totalVisualSteps = (step == 1 && !recoveryCreateAccountMode) ? 2 : 7;
         final int visualStepNum = (step == 0) ? 1 : (step == 1 ? 2 : step);
 
         LinearLayout shell = new LinearLayout(host);
@@ -375,9 +379,10 @@ public class OnboardingController {
         int[] stepIcons = {
                 R.drawable.ic_stock,
                 R.drawable.ic_stock,
-                R.drawable.ic_settings,
+                R.drawable.ic_person,
                 R.drawable.ic_stock,
-                R.drawable.ic_settings,
+                R.drawable.ic_palette,
+                R.drawable.ic_notifications,
                 R.drawable.ic_ai,
                 R.drawable.ic_ai
         };
@@ -387,6 +392,7 @@ public class OnboardingController {
                 "Il tuo\nprofilo",
                 "Scegli il tuo\nbrand",
                 "Scegli lo stile\ndell'app",
+                "Attiva le\nnotifiche",
                 "Privacy e\nGemini AI",
                 "Collega\nGemini AI"
         };
@@ -396,6 +402,7 @@ public class OnboardingController {
                 "Inserisci il tuo nome per personalizzare il profilo e l'avatar. Il cognome è opzionale: se vuoto verrà usato il tuo brand in maiuscolo.",
                 "Usato come contesto nell'analisi AI dei fogli giacenza. Potrai cambiarlo quando vuoi.",
                 "Prova i temi scuri, chiari o i 30 colori personalizzati con anteprima dal vivo.",
+                "Ti avvisiamo appena l'analisi della giacenza è pronta, anche se chiudi l'app o spegni lo schermo.",
                 "Prima di collegare la tua API Key, leggi come vengono trattati i dati e come funzionano i limiti gratuiti Google.",
                 "Inserisci la tua API Key per analizzare foto e tabulati (opzionale)."
         };
@@ -801,14 +808,30 @@ public class OnboardingController {
 
             populatePixelThemePills(pageBody, () -> showOnboardingStep(4, 0));
         } else if (step == 5) {
-            // STEP 5: Consenso Privacy & utilizzo Google Gemini API Key (prima di inserire la API Key)
+            // STEP 5: Richiesta permesso Notifiche (per avanzamento live e avviso al termine in background)
+            FrameLayout heroWrap = createExpressiveHero(ui.dp(150), heroShapeColor);
+            ImageView notifIc = new ImageView(host);
+            notifIc.setImageResource(R.drawable.ic_notifications);
+            notifIc.setColorFilter(heroShapeFg);
+            FrameLayout.LayoutParams niLp = new FrameLayout.LayoutParams(ui.dp(46), ui.dp(46));
+            niLp.gravity = Gravity.CENTER;
+            heroWrap.addView(notifIc, niLp);
+
+            LinearLayout heroCenter = new LinearLayout(host);
+            heroCenter.setGravity(Gravity.CENTER);
+            heroCenter.setPadding(0, ui.dp(24), 0, ui.dp(24));
+            heroCenter.addView(heroWrap);
+            pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else if (step == 6) {
+            // STEP 6: Consenso Privacy & utilizzo Google Gemini API Key (prima di inserire la API Key)
             LinearLayout privacyCard = buildPrivacyConsentSection(privacyCbRef);
             LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             pcLp.topMargin = ui.dp(18);
             pageBody.addView(privacyCard, pcLp);
-        } else if (step == 6) {
-            // STEP 6: Gemini API Key (opzionale)
+        } else if (step == 7) {
+            // STEP 7: Gemini API Key (opzionale)
             FrameLayout heroWrap = createExpressiveHero(ui.dp(136), heroShapeColor);
             ImageView aiIc = new ImageView(host);
             aiIc.setImageResource(R.drawable.ic_ai);
@@ -1148,6 +1171,28 @@ public class OnboardingController {
             bottomStack.addView(nextPill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else if (step == 5) {
+            boolean alreadyEnabled = host.areNotificationsEnabled();
+            Button allowNotifPill = createPixelFullPill(
+                    alreadyEnabled ? "Notifiche attive ✓ — Avanti" : "Attiva notifiche", true);
+            allowNotifPill.setOnClickListener(v -> {
+                if (host.areNotificationsEnabled()) {
+                    showOnboardingStep(6, 1);
+                } else {
+                    host.requestNotificationPermission(MainActivity.REQ_WIZARD_NOTIFICATIONS);
+                }
+            });
+            bottomStack.addView(allowNotifPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            if (!alreadyEnabled) {
+                Button skipNotifPill = createPixelFullPill("Non ora", false);
+                LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                snLp.topMargin = ui.dp(10);
+                skipNotifPill.setOnClickListener(v -> showOnboardingStep(6, 1));
+                bottomStack.addView(skipNotifPill, snLp);
+            }
+        } else if (step == 6) {
             Button acceptPill = createPixelFullPill("Accetto e continua", true);
             acceptPill.setOnClickListener(v -> {
                 if (privacyCbRef[0] == null || !privacyCbRef[0].isChecked()) {
@@ -1155,11 +1200,11 @@ public class OnboardingController {
                     return;
                 }
                 prefs.setPrivacyConsentAccepted(true);
-                showOnboardingStep(6, 1);
+                showOnboardingStep(7, 1);
             });
             bottomStack.addView(acceptPill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        } else if (step == 6) {
+        } else if (step == 7) {
             final boolean alreadyAuthed = prefs.isDiamdSyncAuthenticated();
             Button finishPill = createPixelFullPill("Completa configurazione", true);
             finishPill.setOnClickListener(v -> {
