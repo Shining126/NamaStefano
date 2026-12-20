@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
     // Chiavi di stato salvate tra rotazioni/ricreazioni dell'Activity
     private static final String STATE_CAMERA_FILE = "pending_camera_file";
     private static final String STATE_ACTIVE_TAB = "active_tab";
+    private static final String STATE_EXPORT_ZIP_MOVEMENTS = "pending_export_zip_movements";
 
     // Componenti infrastrutturali condivisi tra tutti i controller
     private PrefsManager prefs;
@@ -127,9 +128,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String restoredCameraFile = null;
+        boolean restoredExportZipMovements = true;
         if (savedInstanceState != null) {
             restoredCameraFile = savedInstanceState.getString(STATE_CAMERA_FILE, null);
             activeTab = savedInstanceState.getInt(STATE_ACTIVE_TAB, TAB_STOCK);
+            restoredExportZipMovements = savedInstanceState.getBoolean(STATE_EXPORT_ZIP_MOVEMENTS, true);
         }
 
         try {
@@ -154,6 +157,7 @@ public class MainActivity extends Activity {
             updateController = new UpdateController(this);
             syncController = new DiamondSyncController(this);
             settingsController = new SettingsTabController(this);
+            settingsController.setPendingExportZipIncludeMovements(restoredExportZipMovements);
             debugController = new DebugTabController(this);
             unitTestController = new UnitTestTabController(this);
 
@@ -182,7 +186,20 @@ public class MainActivity extends Activity {
         if (aiController != null) {
             outState.putString(STATE_CAMERA_FILE, aiController.getPendingCameraFileName());
         }
+        if (settingsController != null) {
+            outState.putBoolean(STATE_EXPORT_ZIP_MOVEMENTS,
+                    settingsController.isPendingExportZipIncludeMovements());
+        }
         outState.putInt(STATE_ACTIVE_TAB, activeTab);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (onboardingController != null && onboardingController.isShowcaseActive()) {
+            onboardingController.exitShowcase();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -516,6 +533,11 @@ public class MainActivity extends Activity {
     /** Ricalcola la {@link ThemePalette} corrente in base a tema e colore personalizzato salvati. */
     void refreshPalette() {
         palette = ThemePalette.resolve(this, prefs.getTheme(), prefs.getCustomColor());
+    }
+
+    /** Applica temporaneamente una palette in memoria (usata in modalità ShowCase senza salvare preferenze). */
+    void setPreviewPalette(String themeKey, String customColorHex) {
+        palette = ThemePalette.resolve(this, themeKey, customColorHex);
     }
 
     /** Aggiorna il badge del brand attivo nell'intestazione superiore senza ricostruire l'intera UI. */

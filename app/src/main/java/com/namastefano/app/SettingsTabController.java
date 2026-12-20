@@ -74,9 +74,19 @@ public class SettingsTabController {
     private String searchQuery = "";
     /** Posizione verticale di scorrimento preservata durante i re-render (es. cambio tema/colore). */
     private int savedScrollY = 0;
+    /** Scelta dell'utente sull'inclusione dei Movimenti nel prossimo export .zip. */
+    private boolean pendingExportZipIncludeMovements = true;
 
     public SettingsTabController(MainActivity host) {
         this.host = host;
+    }
+
+    public boolean isPendingExportZipIncludeMovements() {
+        return pendingExportZipIncludeMovements;
+    }
+
+    public void setPendingExportZipIncludeMovements(boolean includeMovements) {
+        this.pendingExportZipIncludeMovements = includeMovements;
     }
 
     /** Azzera lo scroll salvato quando si lascia la scheda Impostazioni verso un altro tab. */
@@ -160,11 +170,11 @@ public class SettingsTabController {
                 "permessi autorizzazioni notifiche galleria foto immagini media accesso"));
         col.addView(permCard);
 
-        // 4) Backup e Trasferimento (.zip con .conf + .xlsx)
+        // 4) Backup e Trasferimento (.zip con .conf + .xlsx + movimenti opzionali)
         LinearLayout backupZipCard = buildBackupZipCard();
         topBlocks.add(new SearchBlock(
                 backupZipCard,
-                "backup zip trasferimento esporta importa archivio dati"));
+                "backup zip trasferimento esporta importa archivio dati movimenti cronologia"));
         col.addView(backupZipCard);
 
         // 4) Aggiornamento app (OTA)
@@ -724,17 +734,18 @@ public class SettingsTabController {
 
     // ==================== 4) BACKUP E TRASFERIMENTO (.ZIP) ====================
 
-    /** Widget principale per esportare o importare il pacchetto .zip completo (.conf + .xlsx). */
+    /** Widget principale per esportare o importare il pacchetto .zip completo (.conf + .xlsx + movimenti opzionali). */
     private LinearLayout buildBackupZipCard() {
         ThemePalette palette = host.getPalette();
         UiKit ui = host.ui();
         int itemCount = host.getDb().getAllItems().size();
+        int movCount = host.getDb().getDiffEventCount();
 
         LinearLayout card = ui.createCard();
         card.addView(ui.createSectionHeader(
                 R.drawable.ic_backup,
                 "Backup e Trasferimento",
-                "Archivio unico .zip con impostazioni e stock (" + itemCount + " articoli)",
+                "Archivio unico .zip con impostazioni, stock (" + itemCount + " articoli) e movimenti (" + movCount + ")",
                 palette.primaryContainer,
                 palette.onPrimaryContainer));
 
@@ -748,7 +759,7 @@ public class SettingsTabController {
         importZipBtn.setOnClickListener(v -> launchImportBackupZipPicker());
 
         Button exportZipBtn = ui.createPrimaryButton("Esporta");
-        exportZipBtn.setOnClickListener(v -> launchExportBackupZipPicker());
+        exportZipBtn.setOnClickListener(v -> showExportBackupZipDialog());
 
         ui.addTwoButtons(btnRow, importZipBtn, exportZipBtn);
         card.addView(btnRow, brLp);
@@ -2024,7 +2035,55 @@ public class SettingsTabController {
         box.addView(cancelBtn, lp3);
     }
 
-    // ==================== BACKUP COMPLETO (.ZIP = .CONF + .XLSX) ====================
+    // ==================== BACKUP COMPLETO (.ZIP = .CONF + .XLSX + MOVIMENTI OPZIONALI) ====================
+
+    /** Chiede all'utente se includere anche lo storico dei Movimenti nel file .zip prima di aprire il file picker. */
+    private void showExportBackupZipDialog() {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+        int movCount = host.getDb().getDiffEventCount();
+
+        LinearLayout box = ui.createDialogContainer("Esporta backup (.zip)");
+
+        TextView info = new TextView(host);
+        info.setText("Il pacchetto .zip include sempre impostazioni (config.conf) e inventario (stock.xlsx).\n\n"
+                + "Vuoi esportare anche i movimenti precedenti (" + movCount + " eventi)?");
+        info.setTextColor(palette.textSecondary);
+        info.setTextSize(13.5f);
+        info.setLineSpacing(ui.dp(2), 1f);
+        box.addView(info);
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        Button withMovBtn = ui.createPrimaryButton("Sì, includi movimenti (" + movCount + ")");
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp1.topMargin = ui.dp(16);
+        withMovBtn.setOnClickListener(v -> {
+            pendingExportZipIncludeMovements = true;
+            dialog.dismiss();
+            launchExportBackupZipPicker();
+        });
+        box.addView(withMovBtn, lp1);
+
+        Button withoutMovBtn = ui.createSecondaryButton("No, solo impostazioni e stock");
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp2.topMargin = ui.dp(10);
+        withoutMovBtn.setOnClickListener(v -> {
+            pendingExportZipIncludeMovements = false;
+            dialog.dismiss();
+            launchExportBackupZipPicker();
+        });
+        box.addView(withoutMovBtn, lp2);
+
+        Button cancelBtn = ui.createSecondaryButton("Annulla");
+        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp3.topMargin = ui.dp(10);
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+        box.addView(cancelBtn, lp3);
+    }
 
     private void launchExportBackupZipPicker() {
         String date = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
@@ -2047,15 +2106,20 @@ public class SettingsTabController {
         host.startActivityForResult(intent, MainActivity.REQ_IMPORT_BACKUP_ZIP);
     }
 
-    /** Esporta in background il pacchetto completo .zip contenente config.conf e stock.xlsx. */
+    /** Esporta in background il pacchetto completo .zip contenente config.conf, stock.xlsx e (opzionale) movements.json. */
     public void handleExportBackupZip(Uri uri) {
+        final boolean includeMovements = pendingExportZipIncludeMovements;
         host.getExecutor().execute(() -> {
             try (OutputStream os = host.getContentResolver().openOutputStream(uri)) {
                 if (os == null) throw new Exception("Impossibile scrivere il file .zip");
-                int count = BackupZipHelper.exportBackupZip(os, host.getPrefs(), host.getDb());
-                AppLogger.ok("BACKUP_ZIP", "Backup .zip esportato (" + count + " articoli + config.conf)");
-                host.getMainHandler().post(() -> host.ui().toast(
-                        "Backup .zip esportato (" + count + " articoli + impostazioni)"));
+                BackupZipHelper.ExportResult res = BackupZipHelper.exportBackupZip(
+                        os, host.getPrefs(), host.getDb(), includeMovements);
+                String summary = res.includedMovements
+                        ? ("Backup .zip esportato (" + res.stockItemsExported + " articoli, "
+                                + res.movementsExported + " movimenti + impostazioni)")
+                        : ("Backup .zip esportato (" + res.stockItemsExported + " articoli + impostazioni)");
+                AppLogger.ok("BACKUP_ZIP", summary);
+                host.getMainHandler().post(() -> host.ui().toast(summary));
             } catch (Exception e) {
                 AppLogger.e("BACKUP_ZIP", "Errore esportazione backup .zip", e);
                 host.getMainHandler().post(() -> host.ui().toast("Errore export .zip: " + e.getMessage()));
@@ -2063,7 +2127,7 @@ public class SettingsTabController {
         });
     }
 
-    /** Importa in background il pacchetto completo .zip (.conf + .xlsx) e aggiorna UI e sincronizzazione. */
+    /** Importa in background il pacchetto completo .zip (.conf + .xlsx + movements.json opzionale) e aggiorna UI e sincronizzazione. */
     public void handleImportBackupZip(Uri uri) {
         host.getExecutor().execute(() -> {
             try (InputStream is = host.getContentResolver().openInputStream(uri)) {
@@ -2072,7 +2136,8 @@ public class SettingsTabController {
                         is, host.getPrefs(), host.getDb());
                 String msg = "Backup .zip ripristinato: "
                         + res.confKeysApplied + " impostazioni, "
-                        + res.stockItemsImported + " articoli";
+                        + res.stockItemsImported + " articoli"
+                        + (res.hasMovements ? (", " + res.movementsImported + " movimenti") : "");
                 AppLogger.ok("BACKUP_ZIP", msg);
                 host.getMainHandler().post(() -> {
                     host.ui().toast(msg);

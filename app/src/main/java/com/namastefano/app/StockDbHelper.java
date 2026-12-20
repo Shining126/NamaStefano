@@ -679,6 +679,171 @@ public class StockDbHelper extends SQLiteOpenHelper {
         getWritableDatabase().delete(TABLE_DIFF_HISTORY, null, null);
     }
 
+    /** Restituisce il numero totale di eventi registrati nello storico Movimenti ({@code diff_history}). */
+    public int getDiffEventCount() {
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM " + TABLE_DIFF_HISTORY, null)) {
+            if (c.moveToFirst()) return c.getInt(0);
+        }
+        return 0;
+    }
+
+    /**
+     * Esporta l'intero storico dei Movimenti ({@code diff_history}) in formato JSON strutturato,
+     * ordinato cronologicamente dal più vecchio al più recente per preservare l'ordine al ripristino.
+     */
+    public String exportDiffHistoryJson() {
+        JSONArray outArr = new JSONArray();
+        SQLiteDatabase db = getReadableDatabase();
+        String orderBy = HCOL_CREATED_AT + " ASC, " + HCOL_ID + " ASC";
+        try (Cursor c = db.query(TABLE_DIFF_HISTORY, null, null, null, null, null, orderBy)) {
+            int iTs = c.getColumnIndexOrThrow(HCOL_CREATED_AT);
+            int iType = c.getColumnIndexOrThrow(HCOL_EVENT_TYPE);
+            int iLbl = c.getColumnIndexOrThrow(HCOL_LABEL);
+            int iBr = c.getColumnIndexOrThrow(HCOL_BRAND);
+            int iSrc = c.getColumnIndexOrThrow(HCOL_SOURCE_FILE);
+            int iInc = c.getColumnIndexOrThrow(HCOL_INC_COUNT);
+            int iDec = c.getColumnIndexOrThrow(HCOL_DEC_COUNT);
+            int iNew = c.getColumnIndexOrThrow(HCOL_NEW_COUNT);
+            int iDel = c.getColumnIndexOrThrow(HCOL_DEL_COUNT);
+            int iNet = c.getColumnIndexOrThrow(HCOL_NET_DELTA);
+            int iJson = c.getColumnIndexOrThrow(HCOL_CHANGES_JSON);
+
+            while (c.moveToNext()) {
+                try {
+                    JSONObject obj = new JSONObject();
+                    obj.put("created_at", c.getLong(iTs));
+                    obj.put("event_type", c.getString(iType));
+                    obj.put("label", c.getString(iLbl));
+                    obj.put("brand", c.getString(iBr));
+                    obj.put("source_file", c.getString(iSrc));
+                    obj.put("increase_count", c.getInt(iInc));
+                    obj.put("decrease_count", c.getInt(iDec));
+                    obj.put("new_count", c.getInt(iNew));
+                    obj.put("delete_count", c.getInt(iDel));
+                    obj.put("net_delta", c.getInt(iNet));
+                    String rawChanges = c.getString(iJson);
+                    JSONArray changesArr;
+                    try {
+                        changesArr = (rawChanges != null && !rawChanges.trim().isEmpty())
+                                ? new JSONArray(rawChanges)
+                                : new JSONArray();
+                    } catch (Exception ignored) {
+                        changesArr = new JSONArray();
+                    }
+                    obj.put("changes", changesArr);
+                    outArr.put(obj);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return outArr.toString();
+    }
+
+    /**
+     * Sostituisce integralmente lo storico dei Movimenti ({@code diff_history}) a partire da un payload JSON
+     * esportato da {@link #exportDiffHistoryJson()}, eseguendo il ripristino in una transazione atomica.
+     *
+     * @return numero di eventi movimento importati.
+     */
+    public int replaceAllDiffEventsFromJson(String jsonText) throws Exception {
+        if (jsonText == null || jsonText.trim().isEmpty()) {
+            return 0;
+        }
+        String trimmed = jsonText.trim();
+        JSONArray arr;
+        if (trimmed.startsWith("[")) {
+            arr = new JSONArray(trimmed);
+        } else {
+            JSONObject wrapper = new JSONObject(trimmed);
+            arr = wrapper.optJSONArray("movements");
+            if (arr == null) arr = wrapper.optJSONArray("events");
+            if (arr == null) arr = wrapper.optJSONArray("diff_history");
+            if (arr == null) {
+                throw new IllegalArgumentException("Formato movements.json non valido.");
+            }
+        }
+
+        SQLiteDatabase db = getWritableDatabase();
+        int imported = 0;
+        db.beginTransaction();
+        try {
+            db.delete(TABLE_DIFF_HISTORY, null, null);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+
+                JSONArray changesArr = obj.optJSONArray("changes");
+                if (changesArr == null) {
+                    String rawStr = obj.optString("changes_json", "[]");
+                    try {
+                        changesArr = new JSONArray(rawStr);
+                    } catch (Exception ignored) {
+                        changesArr = new JSONArray();
+                    }
+                }
+
+                int inc = 0;
+                int dec = 0;
+                int added = 0;
+                int removed = 0;
+                int netDelta = 0;
+                JSONArray cleanChanges = new JSONArray();
+                for (int k = 0; k < changesArr.length(); k++) {
+                    JSONObject ch = changesArr.optJSONObject(k);
+                    if (ch == null) continue;
+                    String chType = ch.optString("type", "UPDATED");
+                    int oldQty = Math.max(0, ch.optInt("old_qty", 0));
+                    int newQty = Math.max(0, ch.optInt("new_qty", 0));
+                    if ("INCREASE".equals(chType)) inc++;
+                    else if ("DECREASE".equals(chType)) dec++;
+                    else if ("NEW_ITEM".equals(chType)) added++;
+                    else if ("REMOVED".equals(chType)) removed++;
+                    netDelta += (newQty - oldQty);
+
+                    JSONObject cleanCh = new JSONObject();
+                    cleanCh.put("type", chType);
+                    cleanCh.put("codice", ch.optString("codice", ""));
+                    cleanCh.put("nome", ch.optString("nome", ""));
+                    cleanCh.put("memoria", ch.optString("memoria", ""));
+                    cleanCh.put("colore", ch.optString("colore", ""));
+                    cleanCh.put("old_qty", oldQty);
+                    cleanCh.put("new_qty", newQty);
+                    cleanChanges.put(cleanCh);
+                }
+
+                if (cleanChanges.length() == 0) {
+                    inc = obj.optInt("increase_count", 0);
+                    dec = obj.optInt("decrease_count", 0);
+                    added = obj.optInt("new_count", 0);
+                    removed = obj.optInt("delete_count", 0);
+                    netDelta = obj.optInt("net_delta", 0);
+                }
+
+                long createdAt = obj.optLong("created_at", System.currentTimeMillis());
+                ContentValues cv = new ContentValues();
+                cv.put(HCOL_CREATED_AT, createdAt > 0 ? createdAt : System.currentTimeMillis());
+                cv.put(HCOL_EVENT_TYPE, obj.optString("event_type", "AI_DIFF"));
+                cv.put(HCOL_LABEL, obj.optString("label", "Confronto"));
+                cv.put(HCOL_BRAND, obj.optString("brand", ""));
+                cv.put(HCOL_SOURCE_FILE, obj.optString("source_file", ""));
+                cv.put(HCOL_INC_COUNT, inc);
+                cv.put(HCOL_DEC_COUNT, dec);
+                cv.put(HCOL_NEW_COUNT, added);
+                cv.put(HCOL_DEL_COUNT, removed);
+                cv.put(HCOL_NET_DELTA, netDelta);
+                cv.put(HCOL_CHANGES_JSON, cleanChanges.toString());
+
+                db.insert(TABLE_DIFF_HISTORY, null, cv);
+                imported++;
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return imported;
+    }
+
     // ==================== HELPER PRIVATI ====================
 
     /**

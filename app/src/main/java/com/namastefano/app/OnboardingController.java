@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -34,6 +35,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -75,8 +78,79 @@ public class OnboardingController {
     private AnimatorSet runningSplashAnim;
     private DiamondTowerIntroView runningTowerView;
 
+    // Stato temporaneo in memoria usato esclusivamente in modalità ShowCase (zero scritture su Prefs/DB/rete)
+    private boolean showcaseMode = false;
+    private String showcaseFirstName = "";
+    private String showcaseLastName = "";
+    private String showcaseBrand = PrefsManager.DEFAULT_BRANDS[0];
+    private final List<String> showcaseCustomBrands = new ArrayList<>();
+    private String showcaseTheme = PrefsManager.THEME_AUTO;
+    private String showcaseCustomColor = ThemePalette.CUSTOM_COLORS[0];
+    private String showcaseApiKey = "";
+    private String showcaseSyncServer = "";
+    private String showcaseSyncEmail = "";
+    private boolean showcasePrivacyAccepted = false;
+    private long showcaseAvatarSeed = 0L;
+
     public OnboardingController(MainActivity host) {
         this.host = host;
+    }
+
+    /** Restituisce {@code true} se è attualmente in corso una sessione dimostrativa ShowCase. */
+    public boolean isShowcaseActive() {
+        return showcaseMode;
+    }
+
+    /** Esce immediatamente dalla modalità ShowCase ripristinando la UI e la palette reali senza salvare nulla. */
+    public void exitShowcase() {
+        if (!showcaseMode) return;
+        showcaseMode = false;
+        cancelSplashAnim();
+        AppLogger.i("DEBUG", "ShowCase interrotto: nessun dato salvato");
+        host.rebuildFullUi();
+        host.ui().toast("ShowCase chiuso (nessun dato salvato)");
+    }
+
+    /** Azzera lo stato effimero in memoria prima di avviare una nuova sessione ShowCase. */
+    private void resetShowcaseState() {
+        showcaseFirstName = "";
+        showcaseLastName = "";
+        showcaseBrand = PrefsManager.DEFAULT_BRANDS[0];
+        showcaseCustomBrands.clear();
+        showcaseTheme = PrefsManager.THEME_AUTO;
+        showcaseCustomColor = ThemePalette.CUSTOM_COLORS[0];
+        showcaseApiKey = "";
+        showcaseSyncServer = "";
+        showcaseSyncEmail = "";
+        showcasePrivacyAccepted = false;
+        showcaseAvatarSeed = generateRandomAvatarSeed(0L);
+        wantsDataRecovery = false;
+        recoveryUseServer = true;
+        recoveryServerVerified = false;
+        recoveryVerifiedUrl = "";
+        recoveryServerVersion = "";
+        recoveryCreateAccountMode = false;
+        accountCreatedInStep1 = false;
+    }
+
+    /** Genera un nuovo seed casuale in memoria per l'avatar ShowCase (sempre con stile diverso dal precedente). */
+    private long generateRandomAvatarSeed(long prev) {
+        int prevStyle = prev != 0L ? AvatarWaveDrawable.styleIndexForSeed(prev) : -1;
+        Random rng = new Random(System.nanoTime() ^ (prev * 31L + 0x9E3779B97F4A7C15L));
+        long seed = 0L;
+        for (int tries = 0; tries < 24; tries++) {
+            long cand = rng.nextLong();
+            if (cand == 0L) continue;
+            if (AvatarWaveDrawable.styleIndexForSeed(cand) != prevStyle) {
+                seed = cand;
+                break;
+            }
+        }
+        if (seed == 0L) {
+            seed = prev + 0x517CC1B727220A95L;
+            if (seed == 0L) seed = 42L;
+        }
+        return seed;
     }
 
     // ==================== FASE 1: ANIMAZIONE 3D + WELCOME STILE PIXEL ====================
@@ -86,6 +160,17 @@ public class OnboardingController {
      * comparsa della schermata Benvenuto con forme animate e pulsante "Inizia").
      */
     public void showOnboardingAnimation() {
+        showcaseMode = false;
+        showOnboardingAnimation(false);
+    }
+
+    /**
+     * Avvia la modalità **ShowCase** (Debug Mode): riproduce l'intera animazione 3D di benvenuto
+     * e tutti gli step del Wizard in anteprima interattiva senza salvare o modificare alcun dato reale.
+     */
+    public void showShowcaseAnimation() {
+        showcaseMode = true;
+        resetShowcaseState();
         showOnboardingAnimation(false);
     }
 
@@ -94,6 +179,7 @@ public class OnboardingController {
      * al termine del tuffo nel diamante blu rientra direttamente nell'app senza aprire Benvenuto o Wizard.
      */
     public void showAnimationOnly() {
+        showcaseMode = false;
         showOnboardingAnimation(true);
     }
 
@@ -331,8 +417,9 @@ public class OnboardingController {
 
     // ==================== FASE 2: WIZARD IN STILE PIXEL EXPRESSIVE ====================
 
-    /** Mostra lo step indicato del wizard senza animazione laterale. */
+    /** Mostra lo step indicato del wizard senza animazione laterale (modalità normale). */
     public void showOnboardingStep(int step) {
+        showcaseMode = false;
         showOnboardingStep(step, 0);
     }
 
@@ -350,7 +437,11 @@ public class OnboardingController {
      */
     private void showOnboardingStep(int step, int animateDir) {
         cancelSplashAnim();
-        host.refreshPalette();
+        if (showcaseMode) {
+            host.setPreviewPalette(showcaseTheme, showcaseCustomColor);
+        } else {
+            host.refreshPalette();
+        }
         ThemePalette palette = host.getPalette();
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
@@ -364,7 +455,7 @@ public class OnboardingController {
             accountCreatedInStep1 = false;
         }
         if (step > 7) {
-            finishOnboarding(prefs.isDiamdSyncAuthenticated());
+            finishOnboarding(!showcaseMode && prefs.isDiamdSyncAuthenticated());
             return;
         }
 
@@ -565,7 +656,9 @@ public class OnboardingController {
                     pageBody.addView(infoCard, icLp);
 
                     EditText srvInput = ui.createStyledEditText("https://sync.esempio.it");
-                    srvInput.setText(!recoveryVerifiedUrl.isEmpty() ? recoveryVerifiedUrl : prefs.getDiamdSyncServer());
+                    srvInput.setText(!recoveryVerifiedUrl.isEmpty()
+                            ? recoveryVerifiedUrl
+                            : (showcaseMode ? showcaseSyncServer : prefs.getDiamdSyncServer()));
                     srvInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
                     srvInput.setPadding(ui.dp(16), ui.dp(13), ui.dp(16), ui.dp(13));
                     srvInput.setBackground(ThemePalette.roundedRect(
@@ -651,7 +744,7 @@ public class OnboardingController {
                         nrLp.topMargin = ui.dp(12);
 
                         EditText fnEt = ui.createStyledEditText("Nome (es. Mario)");
-                        fnEt.setText(prefs.getUserFirstName());
+                        fnEt.setText(showcaseMode ? showcaseFirstName : prefs.getUserFirstName());
                         fnEt.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
                         fnEt.setBackground(ThemePalette.roundedRect(
                                 palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
@@ -662,7 +755,7 @@ public class OnboardingController {
                         firstNameRef[0] = fnEt;
 
                         EditText lnEt = ui.createStyledEditText("Cognome (opzionale)");
-                        lnEt.setText(prefs.getUserLastName());
+                        lnEt.setText(showcaseMode ? showcaseLastName : prefs.getUserLastName());
                         lnEt.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
                         lnEt.setBackground(ThemePalette.roundedRect(
                                 palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
@@ -675,7 +768,7 @@ public class OnboardingController {
                     }
 
                     EditText emailInput = ui.createStyledEditText("E-mail account (es. mario@esempio.it)");
-                    emailInput.setText(prefs.getDiamdSyncEmail());
+                    emailInput.setText(showcaseMode ? showcaseSyncEmail : prefs.getDiamdSyncEmail());
                     emailInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
                     emailInput.setPadding(ui.dp(16), ui.dp(13), ui.dp(16), ui.dp(13));
                     emailInput.setBackground(ThemePalette.roundedRect(
@@ -749,7 +842,7 @@ public class OnboardingController {
                 zcLp.topMargin = ui.dp(18);
                 zipCard.addView(ui.sectionTitle("Pacchetto backup (.zip)"));
                 zipCard.addView(ui.sectionSubtitle(
-                        "Seleziona un file .zip esportato da NamaStefano: ripristina in un solo passaggio sia le impostazioni (.conf) sia l'intero inventario (.xlsx)."));
+                        "Seleziona un file .zip esportato da NamaStefano: ripristina in un solo passaggio impostazioni (.conf), inventario (.xlsx) e, se inclusi, i movimenti precedenti."));
                 pageBody.addView(zipCard, zcLp);
             }
 
@@ -771,7 +864,11 @@ public class OnboardingController {
             // STEP 2: Profilo utente (Nome + Cognome con rotazione iniziale casuale degli stili avatar)
             boolean animateAvatarRoll = (animateDir >= 0);
             if (animateAvatarRoll) {
-                prefs.regenerateUserAvatarSeed();
+                if (showcaseMode) {
+                    showcaseAvatarSeed = generateRandomAvatarSeed(showcaseAvatarSeed);
+                } else {
+                    prefs.regenerateUserAvatarSeed();
+                }
             }
             LinearLayout profileSec = buildProfileFieldsSection(firstNameRef, lastNameRef, animateAvatarRoll);
             LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
@@ -848,7 +945,7 @@ public class OnboardingController {
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
             EditText apiInput = ui.createStyledEditText("Incolla qui la tua Gemini API Key...");
-            apiInput.setText(prefs.getApiKey());
+            apiInput.setText(showcaseMode ? showcaseApiKey : prefs.getApiKey());
             apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             apiInput.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
             apiInput.setBackground(ThemePalette.roundedRect(
@@ -899,7 +996,7 @@ public class OnboardingController {
             helperRow.addView(toggleVis);
             pageBody.addView(helperRow, hrLp);
 
-            if (prefs.isDiamdSyncAuthenticated()) {
+            if (showcaseMode ? accountCreatedInStep1 : prefs.isDiamdSyncAuthenticated()) {
                 CheckBox syncKeyStep6Cb = new CheckBox(host);
                 syncKeyStep6Cb.setText("Salva anche la Gemini API Key sull'account Diamond Sync System");
                 syncKeyStep6Cb.setTextSize(13);
@@ -951,6 +1048,14 @@ public class OnboardingController {
                     Button verifyBtn = createPixelFullPill("Verifica server", true);
                     verifyBtn.setOnClickListener(v -> {
                         String srv = syncServerRef[0] != null ? syncServerRef[0].getText().toString().trim() : "";
+                        if (showcaseMode) {
+                            showcaseSyncServer = srv;
+                            recoveryVerifiedUrl = srv.isEmpty() ? "https://sync.showcase.example" : srv;
+                            recoveryServerVersion = "ShowCase";
+                            recoveryServerVerified = true;
+                            showOnboardingStep(1, 0);
+                            return;
+                        }
                         TextView statusView = syncStatusRef[0];
                         verifyBtn.setEnabled(false);
                         verifyBtn.setAlpha(0.6f);
@@ -1001,6 +1106,11 @@ public class OnboardingController {
                     connectPill.setOnClickListener(v -> {
                         String email = syncEmailRef[0] != null ? syncEmailRef[0].getText().toString().trim() : "";
                         String pwd = syncPassRef[0] != null ? syncPassRef[0].getText().toString() : "";
+                        if (showcaseMode) {
+                            showcaseSyncEmail = email;
+                            finishOnboarding(false);
+                            return;
+                        }
                         TextView statusView = syncStatusRef[0];
 
                         connectPill.setEnabled(false);
@@ -1081,6 +1191,17 @@ public class OnboardingController {
                             return;
                         }
 
+                        if (showcaseMode) {
+                            showcaseFirstName = fn;
+                            showcaseLastName = ln;
+                            showcaseSyncEmail = email;
+                            showcaseAvatarSeed = generateRandomAvatarSeed(showcaseAvatarSeed);
+                            accountCreatedInStep1 = true;
+                            ui.toast("ShowCase: account simulato (nessun dato salvato)");
+                            showOnboardingStep(3, 1);
+                            return;
+                        }
+
                         prefs.setUserFirstName(fn);
                         prefs.setUserLastName(ln);
                         prefs.regenerateUserAvatarSeed();
@@ -1133,6 +1254,10 @@ public class OnboardingController {
             } else {
                 Button pickZipPill = createPixelFullPill("Seleziona file backup (.zip)", true);
                 pickZipPill.setOnClickListener(v -> {
+                    if (showcaseMode) {
+                        finishOnboarding(false);
+                        return;
+                    }
                     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     intent.setType("*/*");
@@ -1164,18 +1289,23 @@ public class OnboardingController {
                     ui.toast("Inserisci il nome per continuare.");
                     return;
                 }
-                prefs.setUserFirstName(fn);
-                prefs.setUserLastName(ln);
+                if (showcaseMode) {
+                    showcaseFirstName = fn;
+                    showcaseLastName = ln;
+                } else {
+                    prefs.setUserFirstName(fn);
+                    prefs.setUserLastName(ln);
+                }
                 showOnboardingStep(3, 1);
             });
             bottomStack.addView(nextPill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else if (step == 5) {
-            boolean alreadyEnabled = host.areNotificationsEnabled();
+            boolean alreadyEnabled = !showcaseMode && host.areNotificationsEnabled();
             Button allowNotifPill = createPixelFullPill(
                     alreadyEnabled ? "Notifiche attive ✓ — Avanti" : "Attiva notifiche", true);
             allowNotifPill.setOnClickListener(v -> {
-                if (host.areNotificationsEnabled()) {
+                if (showcaseMode || host.areNotificationsEnabled()) {
                     showOnboardingStep(6, 1);
                 } else {
                     host.requestNotificationPermission(MainActivity.REQ_WIZARD_NOTIFICATIONS);
@@ -1199,23 +1329,29 @@ public class OnboardingController {
                     ui.toast("Spunta la casella per confermare di aver letto l'informativa privacy e limiti Google.");
                     return;
                 }
-                prefs.setPrivacyConsentAccepted(true);
+                if (showcaseMode) {
+                    showcasePrivacyAccepted = true;
+                } else {
+                    prefs.setPrivacyConsentAccepted(true);
+                }
                 showOnboardingStep(7, 1);
             });
             bottomStack.addView(acceptPill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else if (step == 7) {
-            final boolean alreadyAuthed = prefs.isDiamdSyncAuthenticated();
+            final boolean alreadyAuthed = !showcaseMode && prefs.isDiamdSyncAuthenticated();
             Button finishPill = createPixelFullPill("Completa configurazione", true);
             finishPill.setOnClickListener(v -> {
-                if (apiKeyRef[0] != null) {
-                    String entered = apiKeyRef[0].getText().toString().trim();
-                    if (!entered.isEmpty()) {
-                        prefs.setApiKey(entered);
+                if (!showcaseMode) {
+                    if (apiKeyRef[0] != null) {
+                        String entered = apiKeyRef[0].getText().toString().trim();
+                        if (!entered.isEmpty()) {
+                            prefs.setApiKey(entered);
+                        }
                     }
-                }
-                if (alreadyAuthed && regSyncApiCbRef[0] != null) {
-                    prefs.setSyncGeminiApiKeyEnabled(regSyncApiCbRef[0].isChecked());
+                    if (alreadyAuthed && regSyncApiCbRef[0] != null) {
+                        prefs.setSyncGeminiApiKeyEnabled(regSyncApiCbRef[0].isChecked());
+                    }
                 }
                 // Conclude sempre il Wizard qui: se connesso al server sincronizza tutto (inclusa API Key se spuntata),
                 // se avviato "da zero" in locale entra direttamente nell'app senza richiedere il server.
@@ -1461,7 +1597,7 @@ public class OnboardingController {
         consentCb.setTextSize(13);
         consentCb.setTypeface(Typeface.DEFAULT_BOLD);
         consentCb.setTextColor(palette.textPrimary);
-        consentCb.setChecked(prefs.isPrivacyConsentAccepted());
+        consentCb.setChecked(showcaseMode ? showcasePrivacyAccepted : prefs.isPrivacyConsentAccepted());
         consentCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1481,11 +1617,12 @@ public class OnboardingController {
         LinearLayout wrap = new LinearLayout(host);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
-        final long finalSeed = prefs.getUserAvatarSeed();
+        final long finalSeed = showcaseMode ? showcaseAvatarSeed : prefs.getUserAvatarSeed();
+        final String initFirstName = showcaseMode ? showcaseFirstName : prefs.getUserFirstName();
+        final String initLastName = showcaseMode ? showcaseLastName : prefs.getUserLastName();
         final TextView avatarPreview = new TextView(host);
         // Nel Wizard (prima della scelta del Brand) mostra solo le iniziali dei campi realmente inseriti
-        avatarPreview.setText(PrefsManager.computeInitials(
-                prefs.getUserFirstName(), prefs.getUserLastName()));
+        avatarPreview.setText(PrefsManager.computeInitials(initFirstName, initLastName));
         avatarPreview.setTextSize(30);
         avatarPreview.setTypeface(Typeface.DEFAULT_BOLD);
         avatarPreview.setTextColor(Color.WHITE);
@@ -1493,7 +1630,13 @@ public class OnboardingController {
         avatarPreview.setGravity(Gravity.CENTER);
         avatarPreview.setBackground(new AvatarWaveDrawable(finalSeed));
         avatarPreview.setOnClickListener(v -> {
-            long newSeed = prefs.regenerateUserAvatarSeed();
+            long newSeed;
+            if (showcaseMode) {
+                showcaseAvatarSeed = generateRandomAvatarSeed(showcaseAvatarSeed);
+                newSeed = showcaseAvatarSeed;
+            } else {
+                newSeed = prefs.regenerateUserAvatarSeed();
+            }
             avatarPreview.setBackground(new AvatarWaveDrawable(newSeed));
             avatarPreview.animate().cancel();
             avatarPreview.setScaleX(0.90f);
@@ -1547,14 +1690,14 @@ public class OnboardingController {
         wrap.addView(avatarRow);
 
         final EditText firstEt = ui.createStyledEditText("Nome (es. Mario)");
-        firstEt.setText(prefs.getUserFirstName());
+        firstEt.setText(initFirstName);
         firstEt.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
         firstEt.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
         wrap.addView(firstEt, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final EditText lastEt = ui.createStyledEditText("Cognome (opzionale — es. Rossi)");
-        lastEt.setText(prefs.getUserLastName());
+        lastEt.setText(initLastName);
         lastEt.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
         lastEt.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
         LinearLayout.LayoutParams lnLp = new LinearLayout.LayoutParams(
@@ -1614,8 +1757,16 @@ public class OnboardingController {
         ThemePalette palette = host.getPalette();
         UiKit ui = host.ui();
 
-        List<String> allBrands = prefs.getAllBrands();
-        String currentBrand = prefs.getBrand();
+        List<String> allBrands;
+        String currentBrand;
+        if (showcaseMode) {
+            allBrands = new ArrayList<>(Arrays.asList(PrefsManager.DEFAULT_BRANDS));
+            allBrands.addAll(showcaseCustomBrands);
+            currentBrand = showcaseBrand;
+        } else {
+            allBrands = prefs.getAllBrands();
+            currentBrand = prefs.getBrand();
+        }
 
         for (int i = 0; i < allBrands.size(); i += 2) {
             LinearLayout row = new LinearLayout(host);
@@ -1650,8 +1801,12 @@ public class OnboardingController {
                     tv.setTextColor(selected ? palette.accentText : palette.textPrimary);
                     tv.setPadding(ui.dp(14), ui.dp(13), isCustom ? ui.dp(4) : ui.dp(14), ui.dp(13));
                     tv.setOnClickListener(v -> {
-                        prefs.setBrand(brand);
-                        host.updateBrandBadge(brand);
+                        if (showcaseMode) {
+                            showcaseBrand = brand;
+                        } else {
+                            prefs.setBrand(brand);
+                            host.updateBrandBadge(brand);
+                        }
                         onChanged.run();
                     });
                     pill.addView(tv, new LinearLayout.LayoutParams(
@@ -1664,7 +1819,17 @@ public class OnboardingController {
                         del.setTypeface(Typeface.DEFAULT_BOLD);
                         del.setTextColor(selected ? palette.accentText : palette.danger);
                         del.setPadding(ui.dp(8), ui.dp(13), ui.dp(14), ui.dp(13));
-                        del.setOnClickListener(v -> ui.confirmRemoveCustomBrand(brand, onChanged));
+                        del.setOnClickListener(v -> {
+                            if (showcaseMode) {
+                                showcaseCustomBrands.remove(brand);
+                                if (brand.equalsIgnoreCase(showcaseBrand)) {
+                                    showcaseBrand = PrefsManager.DEFAULT_BRANDS[0];
+                                }
+                                onChanged.run();
+                            } else {
+                                ui.confirmRemoveCustomBrand(brand, onChanged);
+                            }
+                        });
                         pill.addView(del);
                     }
 
@@ -1680,8 +1845,57 @@ public class OnboardingController {
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         addLp.topMargin = ui.dp(12);
-        addCustomPill.setOnClickListener(v -> ui.showAddBrandDialog(onChanged));
+        addCustomPill.setOnClickListener(v -> {
+            if (showcaseMode) {
+                showShowcaseAddBrandDialog(onChanged);
+            } else {
+                ui.showAddBrandDialog(onChanged);
+            }
+        });
         parent.addView(addCustomPill, addLp);
+    }
+
+    /** Dialog in memoria per aggiungere un brand personalizzato durante ShowCase senza toccare le preferenze. */
+    private void showShowcaseAddBrandDialog(Runnable onChanged) {
+        UiKit ui = host.ui();
+        LinearLayout box = ui.createDialogContainer("Nuovo brand (ShowCase)");
+
+        EditText et = ui.createStyledEditText("Es. Apple, Oppo, Honor...");
+        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        etLp.topMargin = ui.dp(8);
+        box.addView(et, etLp);
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        Button cancelBtn = ui.createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+
+        Button saveBtn = ui.createPrimaryButton("Aggiungi");
+        saveBtn.setOnClickListener(v -> {
+            String raw = et.getText().toString().trim();
+            if (raw.isEmpty()) {
+                ui.toast("Inserisci un nome brand valido");
+                return;
+            }
+            boolean exists = host.getPrefs().isDefaultBrand(raw);
+            for (String b : showcaseCustomBrands) {
+                if (b.equalsIgnoreCase(raw)) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                showcaseCustomBrands.add(raw);
+            }
+            showcaseBrand = raw;
+            dialog.dismiss();
+            onChanged.run();
+        });
+
+        ui.addTwoButtons(btnRow, cancelBtn, saveBtn);
+        box.addView(btnRow);
     }
 
     /** Popola la griglia di pillole tema stile Pixel + eventuale selettore 30 colori circolari. */
@@ -1700,7 +1914,7 @@ public class OnboardingController {
                 {PrefsManager.THEME_DARK_CUSTOM, "Dark + Colore"},
                 {PrefsManager.THEME_LIGHT_CUSTOM, "Light + Colore"}
         };
-        String currentTheme = prefs.getTheme();
+        String currentTheme = showcaseMode ? showcaseTheme : prefs.getTheme();
 
         for (int i = 0; i < themes.length; i += 2) {
             LinearLayout row = new LinearLayout(host);
@@ -1724,7 +1938,11 @@ public class OnboardingController {
                 pill.setBackground(ThemePalette.roundedRect(
                         selected ? palette.accent : palette.surfaceAlt, 0, 0, ui.dp(24)));
                 pill.setOnClickListener(v -> {
-                    prefs.setTheme(key);
+                    if (showcaseMode) {
+                        showcaseTheme = key;
+                    } else {
+                        prefs.setTheme(key);
+                    }
                     onChanged.run();
                 });
 
@@ -1751,7 +1969,7 @@ public class OnboardingController {
             clLp.bottomMargin = ui.dp(4);
             parent.addView(colorLabel, clLp);
 
-            String currentCustomColor = prefs.getCustomColor();
+            String currentCustomColor = showcaseMode ? showcaseCustomColor : prefs.getCustomColor();
             int colsPerRow = 6;
             for (int i = 0; i < ThemePalette.CUSTOM_COLORS.length; i += colsPerRow) {
                 LinearLayout swatchRow = new LinearLayout(host);
@@ -1781,7 +1999,11 @@ public class OnboardingController {
                             isPicked ? ui.dp(2) : 0,
                             ui.dp(18)));
                     dot.setOnClickListener(v -> {
-                        prefs.setCustomColor(hex);
+                        if (showcaseMode) {
+                            showcaseCustomColor = hex;
+                        } else {
+                            prefs.setCustomColor(hex);
+                        }
                         onChanged.run();
                     });
 
@@ -1847,6 +2069,13 @@ public class OnboardingController {
      */
     private void finishOnboarding(boolean pushProfileToServer) {
         cancelSplashAnim();
+        if (showcaseMode) {
+            showcaseMode = false;
+            AppLogger.i("DEBUG", "ShowCase completato: nessun dato salvato");
+            host.rebuildFullUi();
+            host.ui().toast("ShowCase completato (nessun dato salvato)");
+            return;
+        }
         host.getPrefs().setOnboardingCompleted(true);
         if (pushProfileToServer) {
             host.getSyncController().pushAvatarAsync();
@@ -1859,10 +2088,14 @@ public class OnboardingController {
     }
 
     /**
-     * Gestisce l'importazione di un pacchetto backup {@code .zip} (.conf + .xlsx) selezionato
-     * durante lo step di recupero dati nel Wizard iniziale.
+     * Gestisce l'importazione di un pacchetto backup {@code .zip} (.conf + .xlsx + movements.json opzionale)
+     * selezionato durante lo step di recupero dati nel Wizard iniziale.
      */
     public void handleWizardImportBackupZip(Uri uri) {
+        if (showcaseMode) {
+            finishOnboarding(false);
+            return;
+        }
         if (wizardRecoveryStatusTv != null) {
             wizardRecoveryStatusTv.setVisibility(View.VISIBLE);
             wizardRecoveryStatusTv.setTextColor(host.getPalette().accent);
@@ -1876,7 +2109,8 @@ public class OnboardingController {
                 String summary = "Backup ripristinato: "
                         + (res.hasConf ? (res.confKeysApplied + " impostazioni") : "0 impostazioni")
                         + " • "
-                        + (res.hasStock ? (res.stockItemsImported + " articoli") : "0 articoli");
+                        + (res.hasStock ? (res.stockItemsImported + " articoli") : "0 articoli")
+                        + (res.hasMovements ? (" • " + res.movementsImported + " movimenti") : "");
                 AppLogger.ok("ONBOARDING", summary);
                 host.getMainHandler().post(() -> {
                     // Backup già completo: salta gli step successivi del Wizard ed entra direttamente nell'app

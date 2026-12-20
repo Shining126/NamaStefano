@@ -220,6 +220,12 @@ public class DebugTabController {
             host.getOnboardingController().showOnboardingStep(0);
         });
 
+        // Modalità ShowCase: riproduce animazione 3D + Benvenuto + Wizard completo senza salvare alcun dato
+        addActionBtn(forceCard, "ShowCase (Wizard senza salvare)", false, v -> {
+            AppLogger.i("DEBUG", "Avvio modalità ShowCase (animazione 3D + wizard senza salvataggio dati)");
+            host.getOnboardingController().showShowcaseAnimation();
+        });
+
         addActionBtn(forceCard, "Forza salvataggio Snapshot manuale", false, v -> {
             List<StockItem> current = db.getAllItems();
             long snapTime = System.currentTimeMillis();
