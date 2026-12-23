@@ -1,9 +1,13 @@
 {
-  "versionCode": 24,
-  "versionName": "2.0.4",
-  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v2.0.4/NamaStefano2.0.4.apk",
-  "changelog": "• Fix Backup e Trasferimento (.zip): ora l'archivio di backup supporta anche lo storico completo della scheda Movimenti (movements.json), sia in esportazione sia in ripristino (da Impostazioni e dal Wizard iniziale), mantenendo piena retrocompatibilità con i vecchi file .zip.\n• Scelta guidata all'esportazione .zip: prima di creare l'archivio viene chiesto esplicitamente se includere o escludere i movimenti precedenti.\n• Nuovo pulsante 'ShowCase' in Modalità Debug: avvia l'intero flusso iniziale (animazione 3D di benvenuto + schermata Benvenuto + tutti gli step del Wizard con anteprima live di temi, colori, avatar e brand) completamente in memoria senza salvare o modificare alcun dato reale.",
+  "versionCode": 25,
+  "versionName": "2.0.5",
+  "apkUrl": "https://github.com/Shining126/NamaStefano/releases/download/v2.0.5/NamaStefano2.0.5.apk",
+  "changelog": "• Barra di ricerca Material 3 unificata su tutta l'app: estratto un unico componente condiviso (modello della sezione Stock) applicato in modo identico su Stock, Movimenti e Impostazioni per garantire coerenza visiva, altezze e spaziature uniformi.\n• Rimossi tutti i riferimenti grafici al vecchio sistema di sincronizzazione remota (anche nel Wizard iniziale, nelle Impostazioni e in Modalità Debug) in preparazione della nuova architettura di sincronizzazione.\n• Flusso di recupero dati nel Wizard semplificato e diretto: il ripristino avviene ora in modo immediato tramite il pacchetto di backup unico (.zip) contenente configurazione, inventario e storico movimenti.",
   "history": [
+    {
+      "version": "2.0.4",
+      "notes": "• Fix Backup e Trasferimento (.zip): ora l'archivio di backup supporta anche lo storico completo della scheda Movimenti (movements.json), sia in esportazione sia in ripristino (da Impostazioni e dal Wizard iniziale), mantenendo piena retrocompatibilità con i vecchi file .zip.\n• Scelta guidata all'esportazione .zip: prima di creare l'archivio viene chiesto esplicitamente se includere o escludere i movimenti precedenti.\n• Nuovo pulsante 'ShowCase' in Modalità Debug: avvia l'intero flusso iniziale (animazione 3D di benvenuto + schermata Benvenuto + tutti gli step del Wizard con anteprima live di temi, colori, avatar e brand) completamente in memoria senza salvare o modificare alcun dato reale."
+    },
     {
       "version": "2.0.3",
       "notes": "• Restyling grafico Material 3 delle Impostazioni e della scheda AI: aggiunti badge con icone dedicate a ogni sezione e sotto-sezione per orientarsi a colpo d'occhio, frecce circolari per i menu espandibili e sottotitoli più chiari.\n• Nuova sezione 'Permessi' nelle Impostazioni per controllare e modificare in un tocco l'accesso a Notifiche e Galleria/Foto con stato aggiornato dal vivo.\n• Richiesta permesso notifiche integrata direttamente nel Wizard iniziale e controllo automatico all'avvio dell'app con pop-up dedicato e casella 'Non chiedermelo più'.\n• Invertiti i colori nella scheda 'Movimenti': le uscite/vendite (-X) sono ora evidenziate in verde e le entrate/carichi (+Y) in rosso.\n• Fix UI: corretto il nome leggibile del tema attivo nelle Impostazioni di Stile e uniformata la barra di ricerca di Movimenti allo stile pill Material 3."

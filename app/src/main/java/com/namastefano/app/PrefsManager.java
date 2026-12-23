@@ -126,9 +126,12 @@ public class PrefsManager {
         return isDebugMode() || isCheatPdfEnabled();
     }
 
-    /** Diamond Sync System è sempre disponibile nelle Impostazioni avanzate e nel flusso di recupero Wizard. */
+    /**
+     * Sincronizzazione remota temporaneamente disattivata a livello grafico (anche in Debug Mode)
+     * in attesa del nuovo sistema di sincronizzazione; il codice sottostante resta preservato.
+     */
     public boolean isSyncFeatureEnabled() {
-        return true;
+        return false;
     }
 
     // ==================== PROFILO UTENTE, AVATAR & PRIVACY ====================

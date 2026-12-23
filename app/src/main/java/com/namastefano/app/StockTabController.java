@@ -72,43 +72,16 @@ public class StockTabController {
         topTools.setOrientation(LinearLayout.VERTICAL);
         topTools.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(8));
 
-        // Barra di ricerca Material 3 Pill (28dp) coerente con le Impostazioni
-        LinearLayout searchBar = new LinearLayout(host);
-        searchBar.setOrientation(LinearLayout.HORIZONTAL);
-        searchBar.setGravity(Gravity.CENTER_VERTICAL);
-        searchBar.setPadding(ui.dp(16), ui.dp(4), ui.dp(10), ui.dp(4));
-        searchBar.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(28)));
-
-        ImageView searchIc = new ImageView(host);
-        searchIc.setImageResource(R.drawable.ic_search);
-        searchIc.setColorFilter(palette.textSecondary);
-        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20));
-        siLp.rightMargin = ui.dp(10);
-        searchBar.addView(searchIc, siLp);
-
-        EditText searchInput = new EditText(host);
-        searchInput.setHint("Cerca modello, codice o colore...");
-        searchInput.setHintTextColor(palette.textSecondary);
-        searchInput.setTextColor(palette.textPrimary);
-        searchInput.setTextSize(14);
-        searchInput.setSingleLine(true);
-        searchInput.setBackground(null);
-        searchInput.setPadding(0, ui.dp(10), ui.dp(8), ui.dp(10));
-        searchInput.setText(stockSearchQuery);
-        searchInput.setSelection(stockSearchQuery.length());
-        searchBar.addView(searchInput, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        final TextView clearBtn = new TextView(host);
-        clearBtn.setText("✕");
-        clearBtn.setTextSize(14);
-        clearBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        clearBtn.setTextColor(palette.textSecondary);
-        clearBtn.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6));
-        clearBtn.setVisibility(stockSearchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-        clearBtn.setOnClickListener(v -> searchInput.setText(""));
-        searchBar.addView(clearBtn);
-        topTools.addView(searchBar, new LinearLayout.LayoutParams(
+        // Barra di ricerca Material 3 Pill (28dp) unificata tramite UiKit
+        final Runnable[] searchCallbackRef = new Runnable[1];
+        UiKit.SearchBarHandle searchBar = ui.createSearchBar(
+                "Cerca modello, codice o colore...",
+                stockSearchQuery,
+                q -> {
+                    stockSearchQuery = q;
+                    if (searchCallbackRef[0] != null) searchCallbackRef[0].run();
+                });
+        topTools.addView(searchBar.container, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Riga pill metriche Material You
@@ -298,17 +271,7 @@ public class StockTabController {
             refreshSelectionBar.run();
         };
         populateListRef[0] = populateList;
-
-        searchInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                stockSearchQuery = s.toString();
-                clearBtn.setVisibility(stockSearchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-                populateList.run();
-            }
-        });
+        searchCallbackRef[0] = populateList;
 
         populateList.run();
         wrapper.addView(mainCol, new FrameLayout.LayoutParams(

@@ -445,7 +445,12 @@ public class OnboardingController {
         ThemePalette palette = host.getPalette();
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
+        final boolean syncEnabled = prefs.isSyncFeatureEnabled();
 
+        if (!syncEnabled) {
+            recoveryUseServer = false;
+            recoveryCreateAccountMode = false;
+        }
         if (step == 0 && animateDir >= 0) {
             wantsDataRecovery = false;
             recoveryServerVerified = false;
@@ -455,7 +460,7 @@ public class OnboardingController {
             accountCreatedInStep1 = false;
         }
         if (step > 7) {
-            finishOnboarding(!showcaseMode && prefs.isDiamdSyncAuthenticated());
+            finishOnboarding(!showcaseMode && syncEnabled && prefs.isDiamdSyncAuthenticated());
             return;
         }
 
@@ -488,8 +493,12 @@ public class OnboardingController {
                 "Collega\nGemini AI"
         };
         String[] subtitles = {
-                "Se hai già usato NamaStefano puoi ripristinare subito account, configurazione, API Key e inventario, oppure iniziare da zero.",
-                "Scegli se accedere al tuo account Diamond Sync System oppure importare un file di backup unico (.zip).",
+                syncEnabled
+                        ? "Se hai già usato NamaStefano puoi ripristinare subito account, configurazione, API Key e inventario, oppure iniziare da zero."
+                        : "Se hai già usato NamaStefano puoi ripristinare subito configurazione, API Key, inventario e movimenti da un file di backup (.zip), oppure iniziare da zero.",
+                syncEnabled
+                        ? "Scegli se accedere al tuo account Diamond Sync System oppure importare un file di backup unico (.zip)."
+                        : "Importa un file di backup unico (.zip) esportato in precedenza da NamaStefano.",
                 "Inserisci il tuo nome per personalizzare il profilo e l'avatar. Il cognome è opzionale: se vuoto verrà usato il tuo brand in maiuscolo.",
                 "Usato come contesto nell'analisi AI dei fogli giacenza. Potrai cambiarlo quando vuoi.",
                 "Prova i temi scuri, chiari o i 30 colori personalizzati con anteprima dal vivo.",
@@ -611,39 +620,41 @@ public class OnboardingController {
             pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         } else if (step == 1) {
-            // STEP 1: Recupero da Account Diamond Sync System oppure da File Backup (.zip)
-            LinearLayout modeRow = new LinearLayout(host);
-            modeRow.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            mrLp.topMargin = ui.dp(16);
+            // STEP 1: Recupero dati — solo file backup (.zip) quando la sincronizzazione remota è disattivata
+            if (syncEnabled) {
+                LinearLayout modeRow = new LinearLayout(host);
+                modeRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                mrLp.topMargin = ui.dp(16);
 
-            TextView tabServer = ui.createChipButton("Diamond Sync System", recoveryUseServer);
-            tabServer.setOnClickListener(v -> {
-                if (!recoveryUseServer) {
-                    recoveryUseServer = true;
-                    showOnboardingStep(1, 0);
-                }
-            });
-            LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            tsLp.rightMargin = ui.dp(5);
-            modeRow.addView(tabServer, tsLp);
+                TextView tabServer = ui.createChipButton("Diamond Sync System", recoveryUseServer);
+                tabServer.setOnClickListener(v -> {
+                    if (!recoveryUseServer) {
+                        recoveryUseServer = true;
+                        showOnboardingStep(1, 0);
+                    }
+                });
+                LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                tsLp.rightMargin = ui.dp(5);
+                modeRow.addView(tabServer, tsLp);
 
-            TextView tabFile = ui.createChipButton("Da file (.zip)", !recoveryUseServer);
-            tabFile.setOnClickListener(v -> {
-                if (recoveryUseServer) {
-                    recoveryUseServer = false;
-                    showOnboardingStep(1, 0);
-                }
-            });
-            LinearLayout.LayoutParams tfLp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            tfLp.leftMargin = ui.dp(5);
-            modeRow.addView(tabFile, tfLp);
-            pageBody.addView(modeRow, mrLp);
+                TextView tabFile = ui.createChipButton("Da file (.zip)", !recoveryUseServer);
+                tabFile.setOnClickListener(v -> {
+                    if (recoveryUseServer) {
+                        recoveryUseServer = false;
+                        showOnboardingStep(1, 0);
+                    }
+                });
+                LinearLayout.LayoutParams tfLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                tfLp.leftMargin = ui.dp(5);
+                modeRow.addView(tabFile, tfLp);
+                pageBody.addView(modeRow, mrLp);
+            }
 
-            if (recoveryUseServer) {
+            if (syncEnabled && recoveryUseServer) {
                 if (!recoveryServerVerified) {
                     // FASE A: chiedi SOLO l'indirizzo del server e verificalo prima di chiedere le credenziali
                     LinearLayout infoCard = ui.createTonalCard();
@@ -996,7 +1007,7 @@ public class OnboardingController {
             helperRow.addView(toggleVis);
             pageBody.addView(helperRow, hrLp);
 
-            if (showcaseMode ? accountCreatedInStep1 : prefs.isDiamdSyncAuthenticated()) {
+            if (syncEnabled && (showcaseMode ? accountCreatedInStep1 : prefs.isDiamdSyncAuthenticated())) {
                 CheckBox syncKeyStep6Cb = new CheckBox(host);
                 syncKeyStep6Cb.setText("Salva anche la Gemini API Key sull'account Diamond Sync System");
                 syncKeyStep6Cb.setTextSize(13);
@@ -1043,7 +1054,7 @@ public class OnboardingController {
         } else if (step == 1) {
             Button skipRecPill = createPixelFullPill("Inizia da zero invece", false);
 
-            if (recoveryUseServer) {
+            if (syncEnabled && recoveryUseServer) {
                 if (!recoveryServerVerified) {
                     Button verifyBtn = createPixelFullPill("Verifica server", true);
                     verifyBtn.setOnClickListener(v -> {

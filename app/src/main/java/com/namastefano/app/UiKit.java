@@ -7,6 +7,8 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -96,6 +98,84 @@ public class UiKit {
 
         addTwoButtons(btnRow, copyBtn, closeBtn);
         box.addView(btnRow);
+    }
+
+    /** Callback invocato in tempo reale al variare del testo nella barra di ricerca unificata. */
+    public interface SearchQueryListener {
+        void onQueryChanged(String query);
+    }
+
+    /** Contenitore della barra di ricerca Material 3 unificata (modello di riferimento: sezione Stock). */
+    public static class SearchBarHandle {
+        public final LinearLayout container;
+        public final EditText input;
+        public final TextView clearBtn;
+
+        SearchBarHandle(LinearLayout container, EditText input, TextView clearBtn) {
+            this.container = container;
+            this.input = input;
+            this.clearBtn = clearBtn;
+        }
+    }
+
+    /**
+     * Crea la barra di ricerca Material 3 Pill (28dp) unificata per tutte le sezioni dell'app
+     * (Stock, Movimenti, Impostazioni), ricalcando fedelmente stile, dimensioni e spaziature della barra di Stock.
+     */
+    public SearchBarHandle createSearchBar(String hint, String initialQuery, SearchQueryListener listener) {
+        ThemePalette palette = p();
+        String safeInitial = initialQuery != null ? initialQuery : "";
+
+        LinearLayout searchBar = new LinearLayout(host);
+        searchBar.setOrientation(LinearLayout.HORIZONTAL);
+        searchBar.setGravity(Gravity.CENTER_VERTICAL);
+        searchBar.setPadding(dp(16), dp(4), dp(10), dp(4));
+        searchBar.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, dp(28)));
+
+        ImageView searchIc = new ImageView(host);
+        searchIc.setImageResource(R.drawable.ic_search);
+        searchIc.setColorFilter(palette.textSecondary);
+        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        siLp.rightMargin = dp(10);
+        searchBar.addView(searchIc, siLp);
+
+        EditText searchInput = new EditText(host);
+        searchInput.setHint(hint);
+        searchInput.setHintTextColor(palette.textSecondary);
+        searchInput.setTextColor(palette.textPrimary);
+        searchInput.setTextSize(14);
+        searchInput.setSingleLine(true);
+        searchInput.setBackground(null);
+        searchInput.setPadding(0, dp(10), dp(8), dp(10));
+        searchInput.setText(safeInitial);
+        searchInput.setSelection(safeInitial.length());
+        searchBar.addView(searchInput, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView clearBtn = new TextView(host);
+        clearBtn.setText("✕");
+        clearBtn.setTextSize(14);
+        clearBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        clearBtn.setTextColor(palette.textSecondary);
+        clearBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+        clearBtn.setVisibility(safeInitial.isEmpty() ? View.GONE : View.VISIBLE);
+        clearBtn.setOnClickListener(v -> searchInput.setText(""));
+        searchBar.addView(clearBtn);
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                String text = s != null ? s.toString() : "";
+                clearBtn.setVisibility(text.trim().isEmpty() ? View.GONE : View.VISIBLE);
+                if (listener != null) {
+                    listener.onQueryChanged(text);
+                }
+            }
+        });
+
+        return new SearchBarHandle(searchBar, searchInput, clearBtn);
     }
 
     /** Crea una card verticale Material 3 Expressive con angoli {@code 24dp} e superficie tonale morbida. */

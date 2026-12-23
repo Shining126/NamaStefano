@@ -520,6 +520,7 @@ public class DiamondSyncController {
     /** Sincronizza in background con {@code GET /api/v1/sync/status} (0 byte scaricati se già aggiornato). */
     public void syncNow(boolean silent) {
         PrefsManager prefs = host.getPrefs();
+        if (!prefs.isSyncFeatureEnabled()) return;
         if (!prefs.isDiamdSyncAuthenticated()) {
             if (!silent) host.ui().toast("Accedi prima a Diamond Sync System nelle Impostazioni avanzate.");
             return;
@@ -937,7 +938,7 @@ public class DiamondSyncController {
      */
     public void pushProfileAsync() {
         PrefsManager prefs = host.getPrefs();
-        if (!prefs.isDiamdSyncAuthenticated()) return;
+        if (!prefs.isSyncFeatureEnabled() || !prefs.isDiamdSyncAuthenticated()) return;
 
         host.getExecutor().execute(() -> {
             try {
@@ -969,7 +970,7 @@ public class DiamondSyncController {
                     prefs.setUserAvatarHash(hash);
                     prefs.setUserAvatarUpdatedAt(System.currentTimeMillis());
                 }
-                if (!prefs.isDiamdSyncAuthenticated()) return;
+                if (!prefs.isSyncFeatureEnabled() || !prefs.isDiamdSyncAuthenticated()) return;
 
                 String[] pal = AvatarWaveDrawable.paletteHexForSeed(seed);
                 String colorsCsv = pal[0] + "," + pal[1] + "," + pal[2];

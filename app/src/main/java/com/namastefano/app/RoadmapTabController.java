@@ -71,54 +71,17 @@ public class RoadmapTabController {
 
         LinearLayout container = new LinearLayout(host);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(28));
+        container.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(28));
 
-        // 1) Barra di ricerca standalone Material 3 Pill (coerente con Stock e Impostazioni)
-        LinearLayout searchWrap = new LinearLayout(host);
-        searchWrap.setOrientation(LinearLayout.HORIZONTAL);
-        searchWrap.setGravity(Gravity.CENTER_VERTICAL);
-        searchWrap.setPadding(ui.dp(16), ui.dp(4), ui.dp(10), ui.dp(4));
-        searchWrap.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(28)));
-
-        ImageView searchIc = new ImageView(host);
-        searchIc.setImageResource(R.drawable.ic_search);
-        searchIc.setColorFilter(palette.textSecondary);
-        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20));
-        siLp.rightMargin = ui.dp(10);
-        searchWrap.addView(searchIc, siLp);
-
-        EditText searchEt = new EditText(host);
-        searchEt.setHint("Cerca nei movimenti...");
-        searchEt.setHintTextColor(palette.textSecondary);
-        searchEt.setTextColor(palette.textPrimary);
-        searchEt.setTextSize(14);
-        searchEt.setSingleLine(true);
-        searchEt.setBackgroundColor(Color.TRANSPARENT);
-        searchEt.setPadding(0, ui.dp(10), 0, ui.dp(10));
-        searchEt.setText(searchQuery);
-        searchEt.setSelection(searchQuery.length());
-
-        TextView clearBtn = new TextView(host);
-        clearBtn.setText("✕");
-        clearBtn.setTextSize(15);
-        clearBtn.setTextColor(palette.textSecondary);
-        clearBtn.setPadding(ui.dp(10), ui.dp(6), ui.dp(8), ui.dp(6));
-        clearBtn.setVisibility(searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-        clearBtn.setOnClickListener(v -> searchEt.setText(""));
-
-        searchEt.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                searchQuery = s != null ? s.toString().trim() : "";
-                clearBtn.setVisibility(searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-                renderTimeline();
-            }
-        });
-        searchWrap.addView(searchEt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        searchWrap.addView(clearBtn);
-        container.addView(searchWrap, new LinearLayout.LayoutParams(
+        // 1) Barra di ricerca Material 3 Pill (28dp) unificata sullo stile esatto della sezione Stock
+        UiKit.SearchBarHandle searchBar = ui.createSearchBar(
+                "Cerca nei movimenti...",
+                searchQuery,
+                q -> {
+                    searchQuery = q.trim();
+                    renderTimeline();
+                });
+        container.addView(searchBar.container, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 2) Lista unica verticale con linea timeline a sinistra

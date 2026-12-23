@@ -105,49 +105,21 @@ public class SettingsTabController {
 
         LinearLayout col = new LinearLayout(host);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(32));
+        col.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(32));
 
-        // 0) Barra di ricerca live Material 3 Pill (28dp) con icona vettoriale monocromatica
-        LinearLayout searchRow = new LinearLayout(host);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(28)));
-        searchRow.setPadding(ui.dp(16), ui.dp(4), ui.dp(10), ui.dp(4));
+        // 0) Barra di ricerca live Material 3 Pill (28dp) unificata sullo stile esatto della sezione Stock
+        final Runnable[] applySearchRef = new Runnable[1];
+        UiKit.SearchBarHandle searchBar = ui.createSearchBar(
+                "Cerca nelle impostazioni...",
+                searchQuery,
+                q -> {
+                    searchQuery = q;
+                    if (applySearchRef[0] != null) applySearchRef[0].run();
+                });
         LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         srLp.bottomMargin = ui.dp(14);
-
-        ImageView searchIcon = new ImageView(host);
-        searchIcon.setImageResource(R.drawable.ic_search);
-        searchIcon.setColorFilter(palette.textSecondary);
-        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20));
-        siLp.rightMargin = ui.dp(10);
-        searchRow.addView(searchIcon, siLp);
-
-        final EditText searchInput = new EditText(host);
-        searchInput.setHint("Cerca nelle impostazioni...");
-        searchInput.setHintTextColor(palette.textSecondary);
-        searchInput.setTextColor(palette.textPrimary);
-        searchInput.setTextSize(14);
-        searchInput.setSingleLine(true);
-        searchInput.setBackground(null);
-        searchInput.setPadding(0, ui.dp(8), ui.dp(8), ui.dp(8));
-        searchInput.setText(searchQuery);
-        searchInput.setSelection(searchQuery.length());
-        searchRow.addView(searchInput, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        final TextView clearSearchBtn = new TextView(host);
-        clearSearchBtn.setText("✕");
-        clearSearchBtn.setTextSize(14);
-        clearSearchBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        clearSearchBtn.setTextColor(palette.textSecondary);
-        clearSearchBtn.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6));
-        clearSearchBtn.setVisibility(searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-        clearSearchBtn.setOnClickListener(v -> searchInput.setText(""));
-        searchRow.addView(clearSearchBtn);
-
-        col.addView(searchRow, srLp);
+        col.addView(searchBar.container, srLp);
 
         final List<SearchBlock> topBlocks = new ArrayList<>();
 
@@ -208,7 +180,7 @@ public class SettingsTabController {
 
         final Runnable applySearchFilter = () -> {
             String rawQ = searchQuery.trim().toLowerCase(Locale.ROOT);
-            clearSearchBtn.setVisibility(rawQ.isEmpty() ? View.GONE : View.VISIBLE);
+            searchBar.clearBtn.setVisibility(rawQ.isEmpty() ? View.GONE : View.VISIBLE);
 
             if (rawQ.isEmpty()) {
                 for (SearchBlock block : topBlocks) {
@@ -226,16 +198,7 @@ public class SettingsTabController {
             }
             emptySearchTv.setVisibility(visibleCount == 0 ? View.VISIBLE : View.GONE);
         };
-
-        searchInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                searchQuery = s.toString();
-                applySearchFilter.run();
-            }
-        });
+        applySearchRef[0] = applySearchFilter;
 
         applySearchFilter.run();
 
@@ -452,8 +415,8 @@ public class SettingsTabController {
         fullNameTv.setTextColor(palette.textPrimary);
         nameCol.addView(fullNameTv);
 
-        // L'e-mail compare nel profilo SOLO se è salvato e collegato un server Diamond Sync System
-        final boolean hasServer = prefs.isDiamdSyncAuthenticated();
+        // L'e-mail compare nel profilo SOLO se la sincronizzazione remota è abilitata e collegata
+        final boolean hasServer = prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated();
         final TextView brandSubTv = new TextView(host);
         String savedEmail = hasServer ? prefs.getDiamdSyncEmail() : "";
         brandSubTv.setText(savedEmail.isEmpty()
@@ -842,12 +805,17 @@ public class SettingsTabController {
         headerRow.setFocusable(true);
 
         boolean dbgOn = prefs.isDebugMode();
+        boolean syncEnabled = prefs.isSyncFeatureEnabled();
         LinearLayout advHead = ui.createSectionHeader(
                 R.drawable.ic_tune,
                 "Impostazioni avanzate",
                 dbgOn
+                        ? (syncEnabled
                         ? "Debug Mode ATTIVA  •  API Key, Sync, Dati, Snapshot e Log"
-                        : "API Key, Sync, Dati, Snapshot, Debug e Cheats",
+                        : "Debug Mode ATTIVA  •  API Key, URL OTA, Dati, Snapshot e Log")
+                        : (syncEnabled
+                        ? "API Key, Sync, Dati, Snapshot, Debug e Cheats"
+                        : "API Key, URL OTA, Dati, Snapshot, Debug e Cheats"),
                 dbgOn ? palette.dangerContainer : palette.primaryContainer,
                 dbgOn ? palette.onDangerContainer : palette.onPrimaryContainer);
         headerRow.addView(advHead, new LinearLayout.LayoutParams(
@@ -924,7 +892,7 @@ public class SettingsTabController {
         saveKeyBtn.setOnClickListener(v -> {
             prefs.setApiKey(apiInput.getText().toString());
             AppLogger.ok("SETTINGS", "Gemini API Key aggiornata");
-            if (prefs.isDiamdSyncAuthenticated() && prefs.isSyncGeminiApiKeyEnabled()) {
+            if (prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated() && prefs.isSyncGeminiApiKeyEnabled()) {
                 host.getSyncController().pushProfileAsync();
                 ui.toast("API Key salvata e sincronizzata su Diamond Sync System");
             } else {
@@ -937,11 +905,13 @@ public class SettingsTabController {
         body.addView(apiBox);
         advBlock.children.add(new SearchBlock(apiBox, "api key gemini google ai studio chiave"));
 
-        // --- Riquadro 2: Diamond Sync System (Account & Sincronizzazione) ---
-        LinearLayout syncBox = buildDiamdSyncSubBox();
-        body.addView(syncBox);
-        advBlock.children.add(new SearchBlock(
-                syncBox, "diamond sync system account server indirizzo email password accesso autentica login"));
+        // --- Riquadro 2: Sincronizzazione remota (nascosto graficamente finché disattivata) ---
+        if (prefs.isSyncFeatureEnabled()) {
+            LinearLayout syncBox = buildDiamdSyncSubBox();
+            body.addView(syncBox);
+            advBlock.children.add(new SearchBlock(
+                    syncBox, "diamond sync system account server indirizzo email password accesso autentica login"));
+        }
 
         // --- Riquadro OTA: URL sorgente aggiornamenti (spostato in Impostazioni avanzate) ---
         LinearLayout otaUrlBox = createSubBox(palette.border, 12);
