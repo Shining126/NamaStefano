@@ -138,11 +138,11 @@ public class SettingsTabController {
         topBlocks.add(styleBlock);
         col.addView(styleBlock.view);
 
-        // 3) Permessi e Privacy (Notifiche, selettore di sistema, protezione schermata, consenso Gemini)
+        // 3) Autorizzazioni (solo Notifiche — separata dall'Informativa Privacy)
         LinearLayout permCard = buildPermissionsCard();
         topBlocks.add(new SearchBlock(
                 permCard,
-                "permessi privacy sicurezza autorizzazioni notifiche foto screenshot schermata flag secure consenso gemini revoca"));
+                "autorizzazioni permessi notifiche"));
         col.addView(permCard);
 
         // 4) Backup e Trasferimento (.zip con .conf + .xlsx + movimenti opzionali)
@@ -164,11 +164,11 @@ public class SettingsTabController {
         topBlocks.add(advBlock);
         col.addView(advBlock.view);
 
-        // 6) Info app & Licenza Apache 2.0
+        // 6) Informazioni (Info app, Licenza Apache 2.0 & Informativa Privacy)
         LinearLayout infoCard = buildInfoCard();
         topBlocks.add(new SearchBlock(
                 infoCard,
-                "info autore creatore shining.126 luis stefano pislaru licenza apache 2.0 privacy"));
+                "info autore creatore shining.126 luis stefano pislaru licenza apache 2.0 privacy informativa consenso gemini claude screenshot schermata flag secure"));
         col.addView(infoCard);
 
         // Messaggio vuoto se nessun blocco corrisponde alla ricerca
@@ -591,31 +591,20 @@ public class SettingsTabController {
         return block;
     }
 
-    // ==================== 3) PERMESSI E PRIVACY ====================
+    // ==================== 3) AUTORIZZAZIONI (SOLO NOTIFICHE) ====================
 
-    /** Card dedicata a permessi di sistema, protezione schermata (FLAG_SECURE) e consenso revocabile Gemini. */
+    /** Card dedicata esclusivamente alle autorizzazioni di sistema (Notifiche). */
     private LinearLayout buildPermissionsCard() {
         ThemePalette palette = host.getPalette();
-        PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
 
         boolean notifOn = host.areNotificationsEnabled();
-        boolean consentOn = prefs.isPrivacyConsentAccepted();
-        long consentTs = prefs.getPrivacyConsentTimestamp();
-        String consentStatusText;
-        if (!consentOn) {
-            consentStatusText = "Revocato — analisi AI bloccata";
-        } else if (consentTs > 0L) {
-            consentStatusText = "Attivo dal " + new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY).format(new Date(consentTs));
-        } else {
-            consentStatusText = "Attivo";
-        }
 
         LinearLayout card = ui.createCard();
         card.addView(ui.createSectionHeader(
-                R.drawable.ic_shield,
-                "Permessi e Privacy",
-                "Notifiche, protezione schermata e consenso Google Gemini",
+                R.drawable.ic_notifications,
+                "Autorizzazioni",
+                "Gestione delle notifiche dell'app",
                 palette.primaryContainer,
                 palette.onPrimaryContainer));
 
@@ -636,70 +625,6 @@ public class SettingsTabController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nrLp.topMargin = ui.dp(12);
         card.addView(notifRow, nrLp);
-
-        LinearLayout pickerRow = buildPermissionRow(
-                R.drawable.ic_photo_library,
-                "Foto e File",
-                "Selettore di sistema (nessun permesso permanente)",
-                true,
-                "Info",
-                v -> ui.toast("Le foto e i file vengono aperti tramite il selettore sicuro di Android: l'app vede solo ciò che scegli."));
-        LinearLayout.LayoutParams grLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        grLp.topMargin = ui.dp(8);
-        card.addView(pickerRow, grLp);
-
-        LinearLayout consentRow = buildPermissionRow(
-                R.drawable.ic_ai,
-                "Consenso Google Gemini AI",
-                consentStatusText,
-                consentOn,
-                consentOn ? "Revoca" : "Attiva",
-                v -> {
-                    if (prefs.isPrivacyConsentAccepted()) {
-                        prefs.setPrivacyConsentAccepted(false);
-                        AppLogger.i("PRIVACY", "Consenso Google Gemini revocato dall'utente");
-                        ui.toast("Consenso revocato: nessuna richiesta verrà inviata a Google Gemini.");
-                    } else {
-                        prefs.setPrivacyConsentAccepted(true);
-                        AppLogger.i("PRIVACY", "Consenso Google Gemini riattivato dall'utente");
-                        ui.toast("Consenso Google Gemini attivo.");
-                    }
-                    host.renderActiveTab();
-                });
-        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        crLp.topMargin = ui.dp(8);
-        card.addView(consentRow, crLp);
-
-        // Protezione schermata (FLAG_SECURE: nasconde anteprima app recenti e impedisce screenshot)
-        LinearLayout secBox = new LinearLayout(host);
-        secBox.setOrientation(LinearLayout.VERTICAL);
-        secBox.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
-        secBox.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(16)));
-
-        CheckBox screenSecCb = new CheckBox(host);
-        screenSecCb.setText("Proteggi schermata e app recenti");
-        screenSecCb.setTextColor(palette.textPrimary);
-        screenSecCb.setTextSize(13.5f);
-        screenSecCb.setTypeface(Typeface.DEFAULT_BOLD);
-        screenSecCb.setChecked(prefs.isScreenSecurityEnabled());
-        screenSecCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
-        screenSecCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            prefs.setScreenSecurityEnabled(isChecked);
-            host.applyScreenSecurity();
-            AppLogger.i("PRIVACY", "Protezione schermata FLAG_SECURE: " + (isChecked ? "ON" : "OFF"));
-            ui.toast(isChecked ? "Anteprima app recenti e screenshot bloccati" : "Protezione schermata disattivata");
-        });
-        secBox.addView(screenSecCb);
-
-        TextView secSub = ui.sectionSubtitle("Nasconde l'anteprima nelle app recenti e impedisce gli screenshot dell'app.");
-        secBox.addView(secSub);
-
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sbLp.topMargin = ui.dp(8);
-        card.addView(secBox, sbLp);
 
         return card;
     }
@@ -868,12 +793,10 @@ public class SettingsTabController {
         String advSubtitle;
         if (dbgOn) {
             advSubtitle = syncEnabled
-                    ? "Debug Mode ATTIVA  •  API Key, Sync, Dati, Snapshot e Log"
-                    : "Debug Mode ATTIVA  •  API Key, URL OTA, Dati, Snapshot e Log";
-        } else if (BuildConfig.DEBUG) {
-            advSubtitle = "API Key, URL OTA, Dati, Snapshot, Debug, Log e Cancella tutto";
+                    ? "Debug Mode ATTIVA  •  Motore AI, Sync, Dati, Snapshot, Cheats e Log"
+                    : "Debug Mode ATTIVA  •  Motore AI, URL OTA, Dati, Snapshot, Cheats e Log";
         } else {
-            advSubtitle = "API Key, URL OTA, Dati, Snapshot, Log e Cancella tutto";
+            advSubtitle = "Motore AI (Gemini/Claude), URL OTA, Dati, Snapshot, Log e Cancella tutto";
         }
         LinearLayout advHead = ui.createSectionHeader(
                 R.drawable.ic_tune,
@@ -902,31 +825,72 @@ public class SettingsTabController {
 
         SearchBlock advBlock = new SearchBlock(advCard, "impostazioni avanzate");
 
-        // --- Riquadro 1: Gemini API Key (cifrata in Android Keystore, mai mostrata in chiaro) ---
+        // --- Riquadro 1: Motore AI & API Key (esclusivo: Google Gemini OPPURE Anthropic Claude) ---
+        boolean isClaude = prefs.isClaudeSelected();
+        String providerName = prefs.getActiveAiProviderDisplayName();
+        String existingApiKey = prefs.getActiveAiApiKey();
+
         LinearLayout apiBox = createSubBox(palette.border, 0);
-        apiBox.addView(ui.createSubHeader(R.drawable.ic_key, "Gemini API Key",
+        apiBox.addView(ui.createSubHeader(R.drawable.ic_key, "Motore AI & API Key",
                 palette.primaryContainer, palette.onPrimaryContainer, palette.textPrimary));
-        String existingApiKey = prefs.getApiKey();
-        String maskedStatus = existingApiKey.isEmpty()
-                ? "Stato: nessuna chiave salvata."
-                : ("Stato: salvata nell'archivio sicuro (" + SecretStore.maskForDisplay(existingApiKey) + ")"
-                        + (prefs.isLastSecretWriteMemoryOnly() ? " — solo in memoria" : ""));
         apiBox.addView(ui.sectionSubtitle(
-                maskedStatus + "\nIl servizio Google Gemini è gratuito fino ai limiti di quota Google; oltre tali limiti si applicano le tariffe Google."));
+                "Scegli un solo motore AI (non possono essere configurati entrambi contemporaneamente):"));
+
+        LinearLayout providerRow = new LinearLayout(host);
+        providerRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prLp.topMargin = ui.dp(8);
+
+        TextView geminiChip = ui.createChipButton("Google Gemini", !isClaude);
+        geminiChip.setOnClickListener(v -> {
+            if (isClaude) {
+                showSwitchAiProviderDialog(PrefsManager.AI_PROVIDER_GEMINI);
+            }
+        });
+        LinearLayout.LayoutParams gcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        gcLp.rightMargin = ui.dp(8);
+        providerRow.addView(geminiChip, gcLp);
+
+        TextView claudeChip = ui.createChipButton("Anthropic Claude", isClaude);
+        claudeChip.setOnClickListener(v -> {
+            if (!isClaude) {
+                showSwitchAiProviderDialog(PrefsManager.AI_PROVIDER_CLAUDE);
+            }
+        });
+        providerRow.addView(claudeChip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        apiBox.addView(providerRow, prLp);
+
+        String maskedStatus = existingApiKey.isEmpty()
+                ? ("Stato (" + providerName + "): nessuna chiave salvata.")
+                : ("Stato (" + providerName + "): salvata nel Keystore (" + SecretStore.maskForDisplay(existingApiKey) + ")"
+                        + (prefs.isLastSecretWriteMemoryOnly() ? " — solo in memoria" : ""));
+        String billingHint = isClaude
+                ? "Richiede account e crediti API su Anthropic Console; costi e limiti sono gestiti esclusivamente da Anthropic."
+                : "Gratuito fino ai limiti di quota Google AI Studio; oltre tali limiti si applica il tariffario Google.";
+        TextView apiSub = ui.sectionSubtitle(maskedStatus + "\n" + billingHint);
+        LinearLayout.LayoutParams asLp = (LinearLayout.LayoutParams) apiSub.getLayoutParams();
+        asLp.topMargin = ui.dp(10);
+        apiBox.addView(apiSub, asLp);
 
         TextView apiLink = new TextView(host);
-        apiLink.setText("Crea o gestisci la tua API Key su Google AI Studio ↗");
+        apiLink.setText(isClaude
+                ? "Apri Anthropic Console (API Keys) ↗"
+                : "Crea o gestisci la tua API Key su Google AI Studio ↗");
         apiLink.setTextSize(12.5f);
         apiLink.setTypeface(Typeface.DEFAULT_BOLD);
         apiLink.setTextColor(palette.accent);
         apiLink.setPaintFlags(apiLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
         apiLink.setPadding(0, ui.dp(6), 0, ui.dp(4));
-        apiLink.setOnClickListener(v -> ui.openExternalHttpsLink(MainActivity.AI_STUDIO_KEYS_URL));
+        final String consoleUrl = isClaude
+                ? MainActivity.CLAUDE_CONSOLE_KEYS_URL
+                : MainActivity.AI_STUDIO_KEYS_URL;
+        apiLink.setOnClickListener(v -> ui.openExternalHttpsLink(consoleUrl));
         apiBox.addView(apiLink);
 
         final EditText apiInput = ui.createStyledEditText(existingApiKey.isEmpty()
-                ? "Incolla la tua API Key Gemini..."
-                : "Incolla una nuova API Key per sostituirla...");
+                ? (isClaude ? "Incolla la tua Claude API Key (sk-ant-...)..." : "Incolla la tua API Key Gemini...")
+                : ("Incolla una nuova API Key " + providerName + " per sostituirla..."));
         apiInput.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
         apiInput.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -947,8 +911,8 @@ public class SettingsTabController {
         clearKeyBtn.setEnabled(!existingApiKey.isEmpty());
         clearKeyBtn.setAlpha(existingApiKey.isEmpty() ? 0.5f : 1f);
         clearKeyBtn.setOnClickListener(v -> {
-            prefs.setApiKeySecure("");
-            AppLogger.i("SETTINGS", "Gemini API Key rimossa dall'archivio sicuro");
+            prefs.clearActiveAiApiKey();
+            AppLogger.i("SETTINGS", "API Key " + providerName + " rimossa dall'archivio sicuro");
             ui.toast("API Key rimossa");
             host.renderActiveTab();
         });
@@ -960,15 +924,19 @@ public class SettingsTabController {
                 ui.toast("Inserisci una chiave valida (o premi Rimuovi chiave per cancellarla).");
                 return;
             }
-            boolean savedEncrypted = prefs.setApiKeySecure(entered);
-            AppLogger.ok("SETTINGS", "Gemini API Key aggiornata");
+            if (!prefs.isActiveAiPrivacyConsentAccepted()) {
+                ui.toast("Accetta prima l'informativa privacy per " + providerName + " in Informazioni → Informativa Privacy.");
+                return;
+            }
+            boolean savedEncrypted = prefs.setActiveAiApiKeySecure(entered);
+            AppLogger.ok("SETTINGS", "API Key " + providerName + " aggiornata");
             if (!savedEncrypted) {
                 ui.toast("Archivio sicuro non disponibile: chiave tenuta solo in memoria per questa sessione.");
-            } else if (prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated() && prefs.isSyncGeminiApiKeyEnabled()) {
+            } else if (!isClaude && prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated() && prefs.isSyncGeminiApiKeyEnabled()) {
                 host.getSyncController().pushProfileAsync();
                 ui.toast("API Key salvata e sincronizzata");
             } else {
-                ui.toast("API Key cifrata e salvata nel Keystore");
+                ui.toast("API Key " + providerName + " cifrata e salvata nel Keystore");
             }
             host.renderActiveTab();
         });
@@ -976,7 +944,7 @@ public class SettingsTabController {
         ui.addTwoButtons(apiBtnRow, clearKeyBtn, saveKeyBtn);
         apiBox.addView(apiBtnRow, abrLp);
         body.addView(apiBox);
-        advBlock.children.add(new SearchBlock(apiBox, "api key gemini google ai studio chiave keystore"));
+        advBlock.children.add(new SearchBlock(apiBox, "api key gemini claude anthropic google ai studio console motore chiave keystore"));
 
         // --- Riquadro 2: Sincronizzazione remota (nascosto graficamente finché disattivata) ---
         if (prefs.isSyncFeatureEnabled()) {
@@ -1118,13 +1086,11 @@ public class SettingsTabController {
         body.addView(snapBox);
         advBlock.children.add(new SearchBlock(snapBox, "snapshot recupero storico ripristina backup"));
 
-        // --- Riquadro 6: Modalità Debug (escluso dalle build Release tramite BuildConfig.DEBUG) ---
-        if (BuildConfig.DEBUG) {
-            LinearLayout debugBox = createSubBox(prefs.isDebugMode() ? palette.danger : palette.border, 12);
+        // --- Riquadro 6: Modalità Debug (visibile solo quando sbloccata tenendo premuto "Diamond Stock IA" in Stock) ---
+        if (prefs.isDebugMode()) {
+            LinearLayout debugBox = createSubBox(palette.danger, 12);
             debugBox.addView(ui.createSubHeader(R.drawable.ic_debug, "Debug",
-                    prefs.isDebugMode() ? palette.dangerContainer : palette.secondaryContainer,
-                    prefs.isDebugMode() ? palette.onDangerContainer : palette.onSecondaryContainer,
-                    prefs.isDebugMode() ? palette.danger : palette.textPrimary));
+                    palette.dangerContainer, palette.onDangerContainer, palette.danger));
 
             CheckBox debugCb = new CheckBox(host);
             debugCb.setText("Modalità Debug");
@@ -1209,8 +1175,8 @@ public class SettingsTabController {
         body.addView(logBox);
         advBlock.children.add(new SearchBlock(logBox, "log file registro errori esporta svuota"));
 
-        // --- Riquadro 8: Cheats (solo build Debug) ---
-        if (BuildConfig.DEBUG) {
+        // --- Riquadro 8: Cheats (visibile solo quando la Modalità Debug è attiva) ---
+        if (prefs.isDebugMode()) {
             SearchBlock cheatsBlock = buildCheatsDropdownBlock();
             body.addView(cheatsBlock.view);
             advBlock.children.add(cheatsBlock);
@@ -1709,9 +1675,9 @@ public class SettingsTabController {
         return block;
     }
 
-    // ==================== 5) INFO APP & LICENZA APACHE 2.0 ====================
+    // ==================== 5) INFORMAZIONI, LICENZA APACHE 2.0 & INFORMATIVA PRIVACY ====================
 
-    /** Costruisce la card compatta con il pulsante Info su versione, autore e licenza Apache 2.0. */
+    /** Costruisce la card Informazioni con versione, licenza Apache 2.0 e accesso dedicato all'Informativa Privacy. */
     private LinearLayout buildInfoCard() {
         ThemePalette palette = host.getPalette();
         UiKit ui = host.ui();
@@ -1720,17 +1686,280 @@ public class SettingsTabController {
                 R.drawable.ic_info,
                 "Informazioni",
                 "NamaStefano v" + AppUpdater.getInstalledVersionName(host)
-                        + " (build " + AppUpdater.getInstalledVersionCode(host) + ")  •  Apache 2.0",
+                        + " (build " + AppUpdater.getInstalledVersionCode(host) + ")  •  Apache 2.0 & Privacy",
                 palette.secondaryContainer,
                 palette.onSecondaryContainer));
 
-        Button infoBtn = ui.createSecondaryButton("Info app & Licenza");
+        LinearLayout btnRow = new LinearLayout(host);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = ui.dp(12);
+
+        Button infoBtn = ui.createSecondaryButton("Info & Licenza");
         infoBtn.setOnClickListener(v -> showAppInfoDialog());
-        card.addView(infoBtn, lp);
+
+        Button privacyBtn = ui.createPrimaryButton("Informativa Privacy");
+        privacyBtn.setOnClickListener(v -> showPrivacyPolicyDialog());
+
+        ui.addTwoButtons(btnRow, infoBtn, privacyBtn);
+        card.addView(btnRow, lp);
         return card;
+    }
+
+    /**
+     * Dialog di cambio motore AI (mutualmente esclusivo tra Google Gemini e Anthropic Claude):
+     * avvisa che la chiave precedente verrà rimossa dal Keystore e richiede l'accettazione della
+     * clausola privacy specifica del nuovo provider se non ancora accettata.
+     */
+    private void showSwitchAiProviderDialog(String targetProvider) {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+        boolean toClaude = PrefsManager.AI_PROVIDER_CLAUDE.equalsIgnoreCase(targetProvider);
+        String targetName = toClaude ? "Anthropic Claude" : "Google Gemini";
+        String currentName = prefs.getActiveAiProviderDisplayName();
+        boolean needsConsent = !prefs.isPrivacyConsentAcceptedFor(targetProvider);
+
+        LinearLayout box = ui.createDialogContainer("Passa a " + targetName);
+
+        ScrollView scroll = new ScrollView(host);
+        LinearLayout content = new LinearLayout(host);
+        content.setOrientation(LinearLayout.VERTICAL);
+
+        TextView warn = new TextView(host);
+        warn.setText("Non è possibile impostare entrambi i motori AI contemporaneamente.\n"
+                + "Passando a " + targetName + ", l'eventuale API Key di " + currentName
+                + " verrà rimossa dall'Android Keystore.");
+        warn.setTextColor(palette.textSecondary);
+        warn.setTextSize(13);
+        warn.setLineSpacing(ui.dp(2), 1f);
+        content.addView(warn);
+
+        TextView clauseHead = new TextView(host);
+        clauseHead.setText(toClaude
+                ? "Informativa Privacy & Costi Anthropic Claude"
+                : "Informativa Privacy & Limiti Google Gemini");
+        clauseHead.setTextSize(13.5f);
+        clauseHead.setTypeface(Typeface.DEFAULT_BOLD);
+        clauseHead.setTextColor(palette.textPrimary);
+        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chLp.topMargin = ui.dp(12);
+        content.addView(clauseHead, chLp);
+
+        TextView clauseBody = new TextView(host);
+        clauseBody.setText(toClaude
+                ? "• Le foto e i documenti analizzati vengono inviati direttamente alle API di Anthropic Claude (api.anthropic.com) tramite la tua API Key personale, senza server intermedi.\n"
+                        + "• La chiave è cifrata nell'Android Keystore.\n"
+                        + "• L'uso delle API Claude richiede crediti configurati su Anthropic Console: tutti i costi sono imposti esclusivamente da Anthropic e non da questa app."
+                : "• Le foto e i documenti analizzati vengono inviati direttamente alle API di Google Gemini tramite la tua API Key personale, senza server intermedi.\n"
+                        + "• La chiave è cifrata nell'Android Keystore.\n"
+                        + "• Il servizio è gratuito fino ai limiti di quota di Google AI Studio; oltre tali limiti si applica esclusivamente il tariffario Google.");
+        clauseBody.setTextColor(palette.textSecondary);
+        clauseBody.setTextSize(12.5f);
+        clauseBody.setLineSpacing(ui.dp(2), 1f);
+        LinearLayout.LayoutParams cbBodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbBodyLp.topMargin = ui.dp(4);
+        content.addView(clauseBody, cbBodyLp);
+
+        TextView consoleLink = new TextView(host);
+        consoleLink.setText(toClaude
+                ? "Apri Anthropic Console (API Keys) ↗"
+                : "Apri Google AI Studio (API Keys) ↗");
+        consoleLink.setTextSize(12.5f);
+        consoleLink.setTypeface(Typeface.DEFAULT_BOLD);
+        consoleLink.setTextColor(palette.accent);
+        consoleLink.setPaintFlags(consoleLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        consoleLink.setPadding(0, ui.dp(8), 0, ui.dp(4));
+        consoleLink.setOnClickListener(v -> ui.openExternalHttpsLink(
+                toClaude ? MainActivity.CLAUDE_CONSOLE_KEYS_URL : MainActivity.AI_STUDIO_KEYS_URL));
+        content.addView(consoleLink);
+
+        final CheckBox consentCb = new CheckBox(host);
+        if (needsConsent) {
+            consentCb.setText(toClaude
+                    ? "Ho letto e accetto l'informativa sulla privacy di Anthropic Claude e i costi/tariffe imposti da Anthropic."
+                    : "Ho letto e accetto l'informativa sulla privacy di Google Gemini e i limiti/tariffe imposti da Google.");
+            consentCb.setTextColor(palette.textPrimary);
+            consentCb.setTextSize(12.5f);
+            consentCb.setTypeface(Typeface.DEFAULT_BOLD);
+            consentCb.setChecked(false);
+            consentCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cLp.topMargin = ui.dp(10);
+            content.addView(consentCb, cLp);
+        }
+
+        scroll.addView(content);
+        box.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        Button cancelBtn = ui.createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+
+        Button confirmBtn = ui.createPrimaryButton("Usa " + (toClaude ? "Claude" : "Gemini"));
+        confirmBtn.setOnClickListener(v -> {
+            if (needsConsent && !consentCb.isChecked()) {
+                ui.toast("Spunta la casella per accettare l'informativa privacy di " + targetName + ".");
+                return;
+            }
+            if (needsConsent) {
+                prefs.setPrivacyConsentAcceptedFor(targetProvider, true);
+            }
+            prefs.switchAiProvider(targetProvider);
+            AppLogger.i("SETTINGS", "Motore AI cambiato in: " + targetName);
+            dialog.dismiss();
+            ui.toast("Motore AI impostato su " + targetName);
+            host.renderActiveTab();
+        });
+        ui.addTwoButtons(btnRow, cancelBtn, confirmBtn);
+        box.addView(btnRow);
+    }
+
+    /**
+     * Mostra il dialog completo dell'**Informativa sulla Privacy**, con i termini dedicati a
+     * Google Gemini e Anthropic Claude, la gestione/revoca del consenso attivo (con data) e
+     * l'opzione di protezione schermata ({@code FLAG_SECURE}).
+     */
+    private void showPrivacyPolicyDialog() {
+        ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
+        UiKit ui = host.ui();
+
+        boolean isClaude = prefs.isClaudeSelected();
+        String activeProviderName = prefs.getActiveAiProviderDisplayName();
+        boolean activeConsent = prefs.isActiveAiPrivacyConsentAccepted();
+        long activeTs = prefs.getActiveAiPrivacyConsentTimestamp();
+        String consentLabel;
+        if (!activeConsent) {
+            consentLabel = "Revocato — nessuna richiesta verrà inviata a " + activeProviderName;
+        } else if (activeTs > 0L) {
+            consentLabel = "Accettato il "
+                    + new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY).format(new Date(activeTs));
+        } else {
+            consentLabel = "Accettato";
+        }
+
+        LinearLayout box = ui.createDialogContainer("Informativa sulla Privacy");
+
+        ScrollView scroll = new ScrollView(host);
+        LinearLayout content = new LinearLayout(host);
+        content.setOrientation(LinearLayout.VERTICAL);
+
+        TextView intro = new TextView(host);
+        intro.setText("Archiviazione locale e sicurezza:\n"
+                + "• La API Key del motore AI scelto è cifrata con AES-256-GCM nell'Android Keystore.\n"
+                + "• Inventario, movimenti, snapshot e preferenze restano nella cartella privata del dispositivo (non cifrata dall'app ed esclusa dai backup cloud e dai trasferimenti automatici Android).\n"
+                + "• Foto e documenti vengono selezionati tramite il selettore sicuro di sistema Android senza permessi permanenti sulla galleria.\n\n"
+                + "Google Gemini (se selezionato):\n"
+                + "• Le immagini/documenti scelti sono inviati direttamente via HTTPS alle API Google Gemini tramite la tua API Key personale, senza server intermedi.\n"
+                + "• Il servizio è gratuito entro i limiti Google AI Studio; oltre tali limiti si applica il tariffario Google.\n\n"
+                + "Anthropic Claude (se selezionato):\n"
+                + "• Le immagini/documenti scelti sono inviati direttamente via HTTPS alle API Anthropic (api.anthropic.com) tramite la tua API Key personale, senza server intermedi.\n"
+                + "• L'uso delle API Claude richiede crediti configurati su Anthropic Console: costi e limiti sono stabiliti esclusivamente da Anthropic.");
+        intro.setTextColor(palette.textSecondary);
+        intro.setTextSize(12.5f);
+        intro.setLineSpacing(ui.dp(2), 1f);
+        content.addView(intro);
+
+        // Link diretti alle console dei due provider
+        LinearLayout linksRow = new LinearLayout(host);
+        linksRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lrLp.topMargin = ui.dp(10);
+
+        TextView gemLink = new TextView(host);
+        gemLink.setText("Google AI Studio ↗");
+        gemLink.setTextSize(12);
+        gemLink.setTypeface(Typeface.DEFAULT_BOLD);
+        gemLink.setTextColor(palette.accent);
+        gemLink.setPaintFlags(gemLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        gemLink.setOnClickListener(v -> ui.openExternalHttpsLink(MainActivity.AI_STUDIO_KEYS_URL));
+        linksRow.addView(gemLink, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView claudeLink = new TextView(host);
+        claudeLink.setText("Anthropic Console ↗");
+        claudeLink.setTextSize(12);
+        claudeLink.setTypeface(Typeface.DEFAULT_BOLD);
+        claudeLink.setTextColor(palette.accent);
+        claudeLink.setPaintFlags(claudeLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        claudeLink.setGravity(Gravity.END);
+        claudeLink.setOnClickListener(v -> ui.openExternalHttpsLink(MainActivity.CLAUDE_CONSOLE_KEYS_URL));
+        linksRow.addView(claudeLink, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        content.addView(linksRow, lrLp);
+
+        // Stato e gestione del consenso per il motore AI attivo
+        LinearLayout consentBox = createSubBox(palette.border, 12);
+        TextView cTitle = new TextView(host);
+        cTitle.setText("Consenso attivo (" + activeProviderName + ")");
+        cTitle.setTextSize(13);
+        cTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        cTitle.setTextColor(palette.textPrimary);
+        consentBox.addView(cTitle);
+
+        TextView cStatus = new TextView(host);
+        cStatus.setText(consentLabel);
+        cStatus.setTextSize(12);
+        cStatus.setTextColor(activeConsent ? Color.parseColor("#16A34A") : palette.danger);
+        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        csLp.topMargin = ui.dp(3);
+        consentBox.addView(cStatus, csLp);
+
+        // Toggle protezione schermata (FLAG_SECURE)
+        CheckBox screenSecCb = new CheckBox(host);
+        screenSecCb.setText("Proteggi schermata e app recenti");
+        screenSecCb.setTextColor(palette.textPrimary);
+        screenSecCb.setTextSize(12.5f);
+        screenSecCb.setTypeface(Typeface.DEFAULT_BOLD);
+        screenSecCb.setChecked(prefs.isScreenSecurityEnabled());
+        screenSecCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
+        screenSecCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.setScreenSecurityEnabled(isChecked);
+            host.applyScreenSecurity();
+            AppLogger.i("PRIVACY", "Protezione schermata FLAG_SECURE: " + (isChecked ? "ON" : "OFF"));
+            ui.toast(isChecked ? "Anteprima app recenti e screenshot bloccati" : "Protezione schermata disattivata");
+        });
+        LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ssLp.topMargin = ui.dp(10);
+        content.addView(consentBox);
+        content.addView(screenSecCb, ssLp);
+
+        TextView ssHint = ui.sectionSubtitle("Nasconde l'anteprima nelle app recenti e impedisce gli screenshot dell'app.");
+        content.addView(ssHint);
+
+        scroll.addView(content);
+        box.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(360)));
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        Button toggleConsentBtn = ui.createSecondaryButton(activeConsent ? "Revoca consenso" : "Accetta consenso");
+        toggleConsentBtn.setTextColor(activeConsent ? palette.danger : palette.accent);
+        toggleConsentBtn.setOnClickListener(v -> {
+            boolean next = !prefs.isActiveAiPrivacyConsentAccepted();
+            prefs.setActiveAiPrivacyConsentAccepted(next);
+            AppLogger.i("PRIVACY", "Consenso " + activeProviderName + ": " + (next ? "ACCETTATO" : "REVOCATO"));
+            dialog.dismiss();
+            ui.toast(next
+                    ? ("Consenso " + activeProviderName + " attivo.")
+                    : ("Consenso revocato: nessuna richiesta verrà inviata a " + activeProviderName + "."));
+        });
+
+        Button closeBtn = ui.createPrimaryButton("Chiudi");
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+
+        ui.addTwoButtons(btnRow, toggleConsentBtn, closeBtn);
+        box.addView(btnRow);
     }
 
     /** Crea una freccia circolare discreta per le sezioni espandibili. */
@@ -1774,11 +2003,10 @@ public class SettingsTabController {
                 + "Versione: v" + AppUpdater.getInstalledVersionName(host)
                 + " (build " + AppUpdater.getInstalledVersionCode(host) + ")\n"
                 + "Creato da: Shining.126 - Luis Stefano Pislaru\n"
-                + "Licenza: Apache License 2.0\n\n"
-                + "Privacy, Sicurezza & Gemini AI:\n"
-                + "• La tua Gemini API Key è cifrata con AES-256-GCM nell'Android Keystore.\n"
-                + "• Inventario, movimenti, snapshot e preferenze restano nella cartella privata del dispositivo (non cifrata dall'app ed esclusa dai backup cloud/trasferimenti automatici Android).\n"
-                + "• Le analisi AI inviano le foto/documenti scelti direttamente alle API HTTPS di Google Gemini tramite la tua chiave personale: il servizio è gratuito entro i limiti Google, superati i quali si applica il tariffario Google.";
+                + "Licenza: Apache License 2.0\n"
+                + "Motore AI attivo: " + host.getPrefs().getActiveAiProviderDisplayName() + "\n\n"
+                + "Per leggere l'informativa completa sul trattamento dei dati (Google Gemini e Anthropic Claude), "
+                + "gestire o revocare il consenso e attivare la protezione schermata, usa il pulsante 'Informativa Privacy'.";
 
         TextView msg = new TextView(host);
         msg.setText(infoText);
@@ -1958,14 +2186,14 @@ public class SettingsTabController {
 
         LinearLayout box = ui.createDialogContainer("Esporta configurazione (.conf)");
         TextView info = new TextView(host);
-        info.setText("Per sicurezza la Gemini API Key non viene inclusa nel file .conf a meno che tu non la selezioni esplicitamente qui sotto.");
+        info.setText("Per sicurezza la API Key del motore AI attivo non viene inclusa nel file .conf a meno che tu non la selezioni esplicitamente qui sotto.");
         info.setTextColor(palette.textSecondary);
         info.setTextSize(13.5f);
         info.setLineSpacing(ui.dp(2), 1f);
         box.addView(info);
 
         CheckBox includeKeyCb = new CheckBox(host);
-        includeKeyCb.setText("Includi Gemini API Key (salvata in chiaro nel file .conf)");
+        includeKeyCb.setText("Includi API Key AI attiva (salvata in chiaro nel file .conf)");
         includeKeyCb.setTextColor(palette.textPrimary);
         includeKeyCb.setTextSize(13);
         includeKeyCb.setChecked(false);
@@ -2226,7 +2454,7 @@ public class SettingsTabController {
         box.addView(info);
 
         CheckBox includeKeyCb = new CheckBox(host);
-        includeKeyCb.setText("Includi anche la Gemini API Key (in chiaro dentro config.conf)");
+        includeKeyCb.setText("Includi anche la API Key AI attiva (in chiaro dentro config.conf)");
         includeKeyCb.setTextColor(palette.textPrimary);
         includeKeyCb.setTextSize(12.5f);
         includeKeyCb.setChecked(false);

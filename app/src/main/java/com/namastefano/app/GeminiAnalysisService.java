@@ -52,17 +52,22 @@ public class GeminiAnalysisService extends Service {
         final boolean isImage;
         final String fallbackMime;
         final String sourceName;
+        final String aiProvider;
         final String apiKey;
         final String brand;
         final boolean compareMode;
         final boolean privacyConsentAccepted;
 
         JobParams(Uri inputUri, boolean isImage, String fallbackMime, String sourceName,
-                  String apiKey, String brand, boolean compareMode, boolean privacyConsentAccepted) {
+                  String aiProvider, String apiKey, String brand,
+                  boolean compareMode, boolean privacyConsentAccepted) {
             this.inputUri = inputUri;
             this.isImage = isImage;
             this.fallbackMime = fallbackMime;
             this.sourceName = sourceName;
+            this.aiProvider = PrefsManager.AI_PROVIDER_CLAUDE.equalsIgnoreCase(aiProvider)
+                    ? PrefsManager.AI_PROVIDER_CLAUDE
+                    : PrefsManager.AI_PROVIDER_GEMINI;
             this.apiKey = apiKey;
             this.brand = brand;
             this.compareMode = compareMode;
@@ -97,6 +102,7 @@ public class GeminiAnalysisService extends Service {
     private static int currentProgress = 0;
     private static String currentStage = "";
     private static boolean currentIsImage = true;
+    private static String currentAiProvider = PrefsManager.AI_PROVIDER_GEMINI;
     private static boolean appInForeground = false;
     private static JobParams queuedJob = null;
     private static PendingOutcome pendingOutcome = null;
@@ -111,24 +117,28 @@ public class GeminiAnalysisService extends Service {
 
     // ==================== API STATICA CHIAMATA DA UI / MAINACTIVITY ====================
 
-    /** Avvia l'analisi Gemini nel servizio in primo piano (ignora doppi avvii e verifica consenso privacy). */
+    /** Avvia l'analisi AI (Gemini o Claude) nel servizio in primo piano (ignora doppi avvii e verifica consenso privacy). */
     public static boolean startAnalysis(Context context, Uri inputUri, boolean isImage,
                                         String fallbackMime, String sourceName,
-                                        String apiKey, String brand, boolean compareMode,
-                                        boolean privacyConsentAccepted) {
+                                        String aiProvider, String apiKey, String brand,
+                                        boolean compareMode, boolean privacyConsentAccepted) {
         if (!privacyConsentAccepted) {
             return false;
         }
+        String safeProvider = PrefsManager.AI_PROVIDER_CLAUDE.equalsIgnoreCase(aiProvider)
+                ? PrefsManager.AI_PROVIDER_CLAUDE
+                : PrefsManager.AI_PROVIDER_GEMINI;
         synchronized (LOCK) {
             if (running) return false;
             running = true;
             realAnalysisRunning = true;
             currentIsImage = isImage;
+            currentAiProvider = safeProvider;
             currentProgress = 6;
             currentStage = stageForProgress(6, isImage);
             pendingOutcome = null;
             queuedJob = new JobParams(inputUri, isImage, fallbackMime, sourceName,
-                    apiKey, brand, compareMode, privacyConsentAccepted);
+                    safeProvider, apiKey, brand, compareMode, privacyConsentAccepted);
         }
 
         Context appCtx = context.getApplicationContext();
@@ -160,7 +170,6 @@ public class GeminiAnalysisService extends Service {
      * l'avanzamento da 0% a 100% e al termine invia la notifica di completamento.
      */
     public static boolean startNotificationTest(Context context) {
-        if (!BuildConfig.DEBUG) return false;
         synchronized (LOCK) {
             if (running) return false;
             running = true;
@@ -276,7 +285,11 @@ public class GeminiAnalysisService extends Service {
     /** Etichette brevissime e comprensibili da chiunque. */
     static String stageForProgress(int pct, boolean isImage) {
         if (pct < 20) return isImage ? "Preparazione foto..." : "Lettura file...";
-        if (pct < 45) return "Invio a Gemini...";
+        if (pct < 45) {
+            return PrefsManager.AI_PROVIDER_CLAUDE.equals(currentAiProvider)
+                    ? "Invio a Claude..."
+                    : "Invio a Gemini...";
+        }
         if (pct < 72) return "Lettura prodotti...";
         if (pct < 90) return "Controllo quantità...";
         return "Quasi pronto...";
@@ -383,8 +396,10 @@ public class GeminiAnalysisService extends Service {
 
                 updateProgress(26, stageForProgress(26, job.isImage), true);
 
-                GeminiClient.AnalysisResult res =
-                        GeminiClient.analyzeDocument(payloadBytes, mime, job.apiKey, job.brand,
+                GeminiClient.AnalysisResult res = PrefsManager.AI_PROVIDER_CLAUDE.equals(job.aiProvider)
+                        ? ClaudeClient.analyzeDocument(payloadBytes, mime, job.apiKey, job.brand,
+                                job.privacyConsentAccepted)
+                        : GeminiClient.analyzeDocument(payloadBytes, mime, job.apiKey, job.brand,
                                 job.privacyConsentAccepted);
 
                 if (cancelled) return;

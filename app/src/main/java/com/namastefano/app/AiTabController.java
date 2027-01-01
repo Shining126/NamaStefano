@@ -189,16 +189,17 @@ public class AiTabController {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(24));
 
-        if (prefs.getApiKey().isEmpty()) {
+        String providerName = prefs.getActiveAiProviderDisplayName();
+        if (prefs.getActiveAiApiKey().isEmpty()) {
             LinearLayout warnCard = ui.createCard();
             warnCard.setBackground(ThemePalette.roundedRect(
                     palette.dangerContainer, 0, 0, ui.dp(24)));
-            TextView warnTitle = ui.sectionTitle("API Key Gemini mancante");
+            TextView warnTitle = ui.sectionTitle("API Key " + providerName + " mancante");
             warnTitle.setTextColor(palette.onDangerContainer);
             warnCard.addView(warnTitle);
             TextView warnSub = ui.sectionSubtitle(pdfAllowed
-                    ? "Prima di analizzare un PDF o una foto, inserisci la tua Gemini API Key nella sezione Impostazioni."
-                    : "Prima di analizzare una foto, inserisci la tua Gemini API Key nella sezione Impostazioni.");
+                    ? "Prima di analizzare un PDF o una foto, inserisci la tua API Key " + providerName + " nella sezione Impostazioni."
+                    : "Prima di analizzare una foto, inserisci la tua API Key " + providerName + " nella sezione Impostazioni.");
             warnSub.setTextColor(palette.onDangerContainer);
             warnCard.addView(warnSub);
 
@@ -315,7 +316,7 @@ public class AiTabController {
 
         if (isStockEmpty) {
             Button initBtn = ui.createPrimaryButton(
-                    isAnalyzing ? "Analisi in corso..." : "Inizializza giacenza con Gemini AI");
+                    isAnalyzing ? "Analisi in corso..." : ("Inizializza giacenza con " + providerName));
             initBtn.setEnabled(canRun);
             initBtn.setAlpha(canRun ? 1f : 0.5f);
             LinearLayout.LayoutParams anLp = new LinearLayout.LayoutParams(
@@ -528,13 +529,14 @@ public class AiTabController {
             ui.toast("Seleziona prima una foto.");
             return;
         }
-        if (!host.getPrefs().isPrivacyConsentAccepted()) {
-            ui.toast("Attiva prima il consenso privacy Google Gemini in Impostazioni → Permessi e Privacy.");
+        String providerName = host.getPrefs().getActiveAiProviderDisplayName();
+        if (!host.getPrefs().isActiveAiPrivacyConsentAccepted()) {
+            ui.toast("Accetta prima l'informativa privacy per " + providerName + " in Impostazioni → Informazioni → Informativa Privacy.");
             return;
         }
-        String apiKey = host.getPrefs().getApiKey();
+        String apiKey = host.getPrefs().getActiveAiApiKey();
         if (apiKey.isEmpty()) {
-            ui.toast("Inserisci la Gemini API Key nelle Impostazioni.");
+            ui.toast("Inserisci la API Key " + providerName + " nelle Impostazioni.");
             return;
         }
 
@@ -559,13 +561,14 @@ public class AiTabController {
         if (selectedInputUri == null || GeminiAnalysisService.isRunning()) {
             return;
         }
-        if (!host.getPrefs().isPrivacyConsentAccepted()) {
-            ui.toast("Attiva prima il consenso privacy Google Gemini in Impostazioni → Permessi e Privacy.");
+        String providerName = host.getPrefs().getActiveAiProviderDisplayName();
+        if (!host.getPrefs().isActiveAiPrivacyConsentAccepted()) {
+            ui.toast("Accetta prima l'informativa privacy per " + providerName + " in Impostazioni → Informazioni → Informativa Privacy.");
             return;
         }
-        String apiKey = host.getPrefs().getApiKey();
+        String apiKey = host.getPrefs().getActiveAiApiKey();
         if (apiKey.isEmpty()) {
-            ui.toast("Inserisci la Gemini API Key nelle Impostazioni.");
+            ui.toast("Inserisci la API Key " + providerName + " nelle Impostazioni.");
             return;
         }
 
@@ -574,11 +577,12 @@ public class AiTabController {
         final String fallbackMime = selectedInputMime;
         final String srcName = selectedInputName != null ? selectedInputName : "";
         final String brand = host.getPrefs().getBrand();
+        final String aiProvider = host.getPrefs().getAiProvider();
 
         GeminiAnalysisService.setListener(serviceListener);
         boolean started = GeminiAnalysisService.startAnalysis(
-                host, uri, isImg, fallbackMime, srcName, apiKey, brand, compareMode,
-                host.getPrefs().isPrivacyConsentAccepted());
+                host, uri, isImg, fallbackMime, srcName, aiProvider, apiKey, brand, compareMode,
+                host.getPrefs().isActiveAiPrivacyConsentAccepted());
         if (!started) {
             ui.toast("Impossibile avviare l'analisi. Riprova.");
             return;

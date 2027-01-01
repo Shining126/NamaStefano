@@ -186,15 +186,32 @@ public class SecurityAndCoreUnitTest {
     @Test
     public void appLogger_redactsAllSecretsAndStripsNewlines() {
         String raw = "Errore su x-goog-api-key: AIzaSyDemoSecretKey1234567890abcdef\n"
+                + "x-api-key: sk-ant-api03-DemoClaudeSecretKey9876543210abcdef\n"
                 + "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.tokenpayload\r\n"
                 + "email=mario.rossi@example.com password=SuperSecret123";
 
         String sanitized = AppLogger.sanitizeLogLine(raw);
         assertFalse("Chiave Gemini non oscurata", sanitized.contains("AIzaSy"));
+        assertFalse("Chiave Claude non oscurata", sanitized.contains("sk-ant-"));
         assertFalse("Bearer token non oscurato", sanitized.contains("eyJhbGci"));
         assertFalse("Email non oscurata", sanitized.contains("mario.rossi@example.com"));
         assertFalse("Password non oscurata", sanitized.contains("SuperSecret123"));
         assertFalse("CR/LF non rimossi (log injection)", sanitized.contains("\n") || sanitized.contains("\r"));
+    }
+
+    @Test
+    public void secretStore_handlesClaudeKeyAndWipesOnClearAll() throws Exception {
+        assertTrue(SecretStore.ALL_SECRET_KEYS.contains(SecretStore.KEY_CLAUDE_API_KEY));
+        InMemoryStorage storage = new InMemoryStorage();
+        SecretStore store = new SecretStore(storage, new AesGcmJvmCrypto());
+
+        String claudeKey = "sk-ant-api03-TestClaudeKey1234567890ABCD";
+        assertTrue(store.putSecret(SecretStore.KEY_CLAUDE_API_KEY, claudeKey));
+        assertFalse(storage.getString(SecretStore.KEY_CLAUDE_API_KEY).contains("sk-ant-"));
+        assertEquals(claudeKey, store.getSecret(SecretStore.KEY_CLAUDE_API_KEY));
+
+        store.clearAll();
+        assertEquals("", store.getSecret(SecretStore.KEY_CLAUDE_API_KEY));
     }
 
     // ==================== 3. RETE, LINK ESTERNI & OTA ALLOWLIST (SEZ. 7, 10) ====================
@@ -247,6 +264,7 @@ public class SecurityAndCoreUnitTest {
     @Test
     public void externalLinksAndSyncUrlValidation() {
         assertTrue(UiKit.isSafeExternalHttpsUrl("https://aistudio.google.com/api-keys"));
+        assertTrue(UiKit.isSafeExternalHttpsUrl("https://console.anthropic.com/settings/keys"));
         assertFalse(UiKit.isSafeExternalHttpsUrl("http://aistudio.google.com/api-keys"));
         assertFalse(UiKit.isSafeExternalHttpsUrl("file:///etc/passwd"));
         assertFalse(UiKit.isSafeExternalHttpsUrl("javascript:alert(1)"));
@@ -404,6 +422,50 @@ public class SecurityAndCoreUnitTest {
 
         assertEquals(5000L, GeminiClient.computeRetryDelayMs("5", 1));
         assertEquals(10000L, GeminiClient.computeRetryDelayMs("999", 1));
+    }
+
+    @Test
+    public void claudeClient_blocksWithoutConsent_buildsMultimodalPayload_andParsesResponse() throws Exception {
+        try {
+            ClaudeClient.analyzeDocument(
+                    "dummy".getBytes(StandardCharsets.UTF_8),
+                    "image/jpeg",
+                    "sk-ant-api03-DummyClaudeKey1234567890123456",
+                    "Google",
+                    false);
+            fail("Senza consenso privacy Claude nessuna richiesta deve partire");
+        } catch (IllegalStateException expected) {
+            // OK
+        }
+
+        org.json.JSONObject imgReq = ClaudeClient.buildRequestBody(
+                "claude-sonnet-5-6", "AAAA", "image/jpeg", "Google");
+        org.json.JSONArray imgContent = imgReq.getJSONArray("messages")
+                .getJSONObject(0).getJSONArray("content");
+        assertEquals("image", imgContent.getJSONObject(0).getString("type"));
+
+        org.json.JSONObject pdfReq = ClaudeClient.buildRequestBody(
+                "claude-sonnet-5-6", "AAAA", "application/pdf", "Google");
+        org.json.JSONArray pdfContent = pdfReq.getJSONArray("messages")
+                .getJSONObject(0).getJSONArray("content");
+        assertEquals("document", pdfContent.getJSONObject(0).getString("type"));
+
+        String fakeClaudeResp = "{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":"
+                + "\"["
+                + "{\\\"codice_prodotto\\\":\\\"C1\\\",\\\"nome_telefono\\\":\\\"Model One\\\",\\\"memoria\\\":\\\"256GB\\\",\\\"colore\\\":\\\"Black\\\",\\\"quantita\\\":7},"
+                + "{\\\"codice_prodotto\\\":\\\"C2\\\",\\\"nome_telefono\\\":\\\"Model Two\\\",\\\"memoria\\\":\\\"128GB\\\",\\\"colore\\\":\\\"Blue\\\",\\\"quantita\\\":\\\"2-\\\"}"
+                + "]\"}]}";
+        GeminiClient.AnalysisResult parsed = ClaudeClient.parseItemsFromResponse(fakeClaudeResp);
+        assertEquals(1, parsed.items.size());
+        assertEquals(1, parsed.ignoredNegativeCount);
+        assertEquals(Integer.valueOf(7), parsed.items.get(0).quantita);
+
+        try {
+            ClaudeClient.parseItemsFromResponse("{\"stop_reason\":\"max_tokens\",\"content\":[]}");
+            fail("Doveva segnalare max_tokens");
+        } catch (Exception expected) {
+            assertTrue(expected.getMessage().contains("due foto"));
+        }
     }
 
     // ==================== 7. CANCELLA TUTTO & CONFINI DIRECTORY (SEZ. 13) ====================

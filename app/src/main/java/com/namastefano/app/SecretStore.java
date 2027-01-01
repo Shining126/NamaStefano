@@ -37,12 +37,14 @@ import javax.crypto.spec.GCMParameterSpec;
 public class SecretStore {
 
     public static final String KEY_GEMINI_API_KEY = "gemini_api_key";
+    public static final String KEY_CLAUDE_API_KEY = "claude_api_key";
     public static final String KEY_SYNC_PASSWORD = "diamdsync_password";
     public static final String KEY_SYNC_TOKEN = "diamdsync_token";
 
     /** Elenco unico di tutte le chiavi segrete gestite dall'applicazione. */
     public static final List<String> ALL_SECRET_KEYS = Collections.unmodifiableList(Arrays.asList(
             KEY_GEMINI_API_KEY,
+            KEY_CLAUDE_API_KEY,
             KEY_SYNC_PASSWORD,
             KEY_SYNC_TOKEN
     ));

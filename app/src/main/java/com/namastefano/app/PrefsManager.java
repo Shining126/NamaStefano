@@ -29,6 +29,7 @@ public class PrefsManager {
     private static final String KEY_BRAND = "active_brand";
     private static final String KEY_CUSTOM_BRANDS = "custom_brands_json";
     private static final String KEY_API_KEY = "gemini_api_key";
+    private static final String KEY_AI_PROVIDER = "ai_provider";
     private static final String KEY_UPDATE_URL = "update_server_url";
     private static final String KEY_AUTO_UPDATE = "auto_check_update";
     private static final String KEY_ONBOARDING_DONE = "onboarding_done";
@@ -44,6 +45,8 @@ public class PrefsManager {
     private static final String KEY_USER_AVATAR_UPDATED_AT = "user_avatar_updated_at";
     private static final String KEY_PRIVACY_CONSENT = "privacy_consent_accepted";
     private static final String KEY_PRIVACY_CONSENT_AT = "privacy_consent_timestamp";
+    private static final String KEY_CLAUDE_PRIVACY_CONSENT = "claude_privacy_consent_accepted";
+    private static final String KEY_CLAUDE_PRIVACY_CONSENT_AT = "claude_privacy_consent_timestamp";
     private static final String KEY_SCREEN_SECURITY = "screen_security_enabled";
     private static final String KEY_DONT_ASK_NOTIFICATIONS = "dont_ask_notifications";
     private static final String KEY_DIAMDSYNC_SERVER = "diamdsync_server_url";
@@ -54,6 +57,10 @@ public class PrefsManager {
     private static final String KEY_DIAMDSYNC_TOKEN_EXPIRES = "diamdsync_token_expires_at";
     private static final String KEY_DIAMDSYNC_LAST_REV = "diamdsync_last_revision";
     private static final String KEY_SYNC_GEMINI_API_KEY = "sync_gemini_api_key";
+
+    // Provider AI supportati (mutualmente esclusivi: o Google Gemini oppure Anthropic Claude)
+    public static final String AI_PROVIDER_GEMINI = "gemini";
+    public static final String AI_PROVIDER_CLAUDE = "claude";
 
     // Identificativi dei temi supportati (risolti in colori concreti da ThemePalette)
     public static final String THEME_DARK = "dark";
@@ -114,11 +121,10 @@ public class PrefsManager {
     }
 
     public boolean isDebugMode() {
-        return BuildConfig.DEBUG && prefs.getBoolean(KEY_DEBUG_MODE, false);
+        return prefs.getBoolean(KEY_DEBUG_MODE, false);
     }
 
     public void setDebugMode(boolean enabled) {
-        if (!BuildConfig.DEBUG) return;
         prefs.edit().putBoolean(KEY_DEBUG_MODE, enabled).apply();
     }
 
@@ -140,23 +146,22 @@ public class PrefsManager {
         prefs.edit().putBoolean(KEY_SCREEN_SECURITY, enabled).apply();
     }
 
-    /** Restituisce {@code true} se il cheat per sbloccare il caricamento PDF nella sezione AI è attivo (solo Debug). */
+    /** Restituisce {@code true} se il cheat per sbloccare il caricamento PDF nella sezione AI è attivo. */
     public boolean isCheatPdfEnabled() {
-        return BuildConfig.DEBUG && prefs.getBoolean(KEY_CHEAT_PDF, false);
+        return prefs.getBoolean(KEY_CHEAT_PDF, false);
     }
 
-    /** Attiva o disattiva il cheat che mostra il pulsante PDF nella sezione AI (solo Debug). */
+    /** Attiva o disattiva il cheat che mostra il pulsante PDF nella sezione AI. */
     public void setCheatPdfEnabled(boolean enabled) {
-        if (!BuildConfig.DEBUG) return;
         prefs.edit().putBoolean(KEY_CHEAT_PDF, enabled).apply();
     }
 
     /**
      * Indica se il caricamento di documenti PDF nella sezione AI deve essere visibile:
-     * attivo solo in build di sviluppo con Modalità Debug o cheat abilitato.
+     * attivo solo se la Modalità Debug è accesa oppure il relativo cheat è abilitato.
      */
     public boolean isPdfUploadEnabled() {
-        return BuildConfig.DEBUG && (isDebugMode() || isCheatPdfEnabled());
+        return isDebugMode() || isCheatPdfEnabled();
     }
 
     /**
@@ -320,11 +325,45 @@ public class PrefsManager {
         prefs.edit().putLong(KEY_USER_AVATAR_UPDATED_AT, Math.max(0L, epochMs)).apply();
     }
 
+    // ==================== PROVIDER AI ESCLUSIVO (GEMINI O CLAUDE) ====================
+
+    /** Restituisce il provider AI attivo ({@link #AI_PROVIDER_GEMINI} o {@link #AI_PROVIDER_CLAUDE}). */
+    public String getAiProvider() {
+        String p = prefs.getString(KEY_AI_PROVIDER, AI_PROVIDER_GEMINI);
+        return AI_PROVIDER_CLAUDE.equalsIgnoreCase(p) ? AI_PROVIDER_CLAUDE : AI_PROVIDER_GEMINI;
+    }
+
+    /** Restituisce {@code true} se il motore AI selezionato è Anthropic Claude. */
+    public boolean isClaudeSelected() {
+        return AI_PROVIDER_CLAUDE.equals(getAiProvider());
+    }
+
+    /** Restituisce il nome leggibile del motore AI attivo. */
+    public String getActiveAiProviderDisplayName() {
+        return isClaudeSelected() ? "Anthropic Claude" : "Google Gemini";
+    }
+
+    /**
+     * Cambia il motore AI attivo garantendo la **mutua esclusività**:
+     * elimina immediatamente dal Keystore l'eventuale API Key dell'altro provider.
+     */
+    public void switchAiProvider(String provider) {
+        boolean toClaude = AI_PROVIDER_CLAUDE.equalsIgnoreCase(provider);
+        String target = toClaude ? AI_PROVIDER_CLAUDE : AI_PROVIDER_GEMINI;
+        prefs.edit().putString(KEY_AI_PROVIDER, target).apply();
+        if (toClaude) {
+            secretStore.removeSecret(SecretStore.KEY_GEMINI_API_KEY);
+            prefs.edit().remove(KEY_API_KEY).apply();
+        } else {
+            secretStore.removeSecret(SecretStore.KEY_CLAUDE_API_KEY);
+        }
+    }
+
     public boolean isPrivacyConsentAccepted() {
         return prefs.getBoolean(KEY_PRIVACY_CONSENT, false);
     }
 
-    /** Restituisce il timestamp (epoch ms) in cui l'utente ha espresso il consenso privacy, oppure 0 se assente. */
+    /** Restituisce il timestamp (epoch ms) in cui l'utente ha espresso il consenso privacy Gemini, oppure 0. */
     public long getPrivacyConsentTimestamp() {
         return prefs.getLong(KEY_PRIVACY_CONSENT_AT, 0L);
     }
@@ -337,6 +376,57 @@ public class PrefsManager {
             ed.remove(KEY_PRIVACY_CONSENT_AT);
         }
         ed.apply();
+    }
+
+    public boolean isClaudePrivacyConsentAccepted() {
+        return prefs.getBoolean(KEY_CLAUDE_PRIVACY_CONSENT, false);
+    }
+
+    /** Restituisce il timestamp (epoch ms) in cui l'utente ha espresso il consenso privacy Claude, oppure 0. */
+    public long getClaudePrivacyConsentTimestamp() {
+        return prefs.getLong(KEY_CLAUDE_PRIVACY_CONSENT_AT, 0L);
+    }
+
+    public void setClaudePrivacyConsentAccepted(boolean accepted) {
+        SharedPreferences.Editor ed = prefs.edit().putBoolean(KEY_CLAUDE_PRIVACY_CONSENT, accepted);
+        if (accepted) {
+            ed.putLong(KEY_CLAUDE_PRIVACY_CONSENT_AT, System.currentTimeMillis());
+        } else {
+            ed.remove(KEY_CLAUDE_PRIVACY_CONSENT_AT);
+        }
+        ed.apply();
+    }
+
+    public boolean isPrivacyConsentAcceptedFor(String provider) {
+        return AI_PROVIDER_CLAUDE.equalsIgnoreCase(provider)
+                ? isClaudePrivacyConsentAccepted()
+                : isPrivacyConsentAccepted();
+    }
+
+    public long getPrivacyConsentTimestampFor(String provider) {
+        return AI_PROVIDER_CLAUDE.equalsIgnoreCase(provider)
+                ? getClaudePrivacyConsentTimestamp()
+                : getPrivacyConsentTimestamp();
+    }
+
+    public void setPrivacyConsentAcceptedFor(String provider, boolean accepted) {
+        if (AI_PROVIDER_CLAUDE.equalsIgnoreCase(provider)) {
+            setClaudePrivacyConsentAccepted(accepted);
+        } else {
+            setPrivacyConsentAccepted(accepted);
+        }
+    }
+
+    public boolean isActiveAiPrivacyConsentAccepted() {
+        return isPrivacyConsentAcceptedFor(getAiProvider());
+    }
+
+    public long getActiveAiPrivacyConsentTimestamp() {
+        return getPrivacyConsentTimestampFor(getAiProvider());
+    }
+
+    public void setActiveAiPrivacyConsentAccepted(boolean accepted) {
+        setPrivacyConsentAcceptedFor(getAiProvider(), accepted);
     }
 
     /** Indica se l'utente ha spuntato "Non chiedermelo più" nel pop-up notifiche all'avvio. */
@@ -353,7 +443,7 @@ public class PrefsManager {
      * le nuove informazioni introdotte dalla v1.9.8 (consenso privacy Gemini, nome e cognome).
      */
     public boolean needsProfileOrPrivacyMigration() {
-        return !isPrivacyConsentAccepted()
+        return !isActiveAiPrivacyConsentAccepted()
                 || getUserFirstName().isEmpty();
     }
 
@@ -588,22 +678,64 @@ public class PrefsManager {
         return secretStore.getSecret(SecretStore.KEY_GEMINI_API_KEY);
     }
 
+    public String getClaudeApiKey() {
+        return secretStore.getSecret(SecretStore.KEY_CLAUDE_API_KEY);
+    }
+
+    /** Restituisce la API Key cifrata del solo provider AI attualmente selezionato. */
+    public String getActiveAiApiKey() {
+        return isClaudeSelected() ? getClaudeApiKey() : getApiKey();
+    }
+
     public void setApiKey(String apiKey) {
         setApiKeySecure(apiKey);
     }
 
     /**
      * Salva la Gemini API Key nell'archivio cifrato Android Keystore.
-     *
-     * @return {@code true} se salvata cifrata (o rimossa se vuota), {@code false} se il Keystore
-     *         non è disponibile e il valore è stato mantenuto solo in RAM per questa sessione.
+     * Se non vuota, attiva Gemini e rimuove l'eventuale chiave Claude (mutua esclusività).
      */
     public boolean setApiKeySecure(String apiKey) {
-        boolean saved = secretStore.putSecret(SecretStore.KEY_GEMINI_API_KEY, apiKey);
+        String clean = apiKey != null ? apiKey.trim() : "";
+        boolean saved = secretStore.putSecret(SecretStore.KEY_GEMINI_API_KEY, clean);
         if (saved) {
             prefs.edit().remove(KEY_API_KEY).apply();
         }
+        if (!clean.isEmpty()) {
+            prefs.edit().putString(KEY_AI_PROVIDER, AI_PROVIDER_GEMINI).apply();
+            secretStore.removeSecret(SecretStore.KEY_CLAUDE_API_KEY);
+        }
         return saved;
+    }
+
+    /**
+     * Salva la Claude API Key nell'archivio cifrato Android Keystore.
+     * Se non vuota, attiva Claude e rimuove l'eventuale chiave Gemini (mutua esclusività).
+     */
+    public boolean setClaudeApiKeySecure(String apiKey) {
+        String clean = apiKey != null ? apiKey.trim() : "";
+        boolean saved = secretStore.putSecret(SecretStore.KEY_CLAUDE_API_KEY, clean);
+        if (!clean.isEmpty()) {
+            prefs.edit().putString(KEY_AI_PROVIDER, AI_PROVIDER_CLAUDE).apply();
+            secretStore.removeSecret(SecretStore.KEY_GEMINI_API_KEY);
+            prefs.edit().remove(KEY_API_KEY).apply();
+        }
+        return saved;
+    }
+
+    /** Salva la API Key per il provider AI attualmente selezionato garantendo la mutua esclusività. */
+    public boolean setActiveAiApiKeySecure(String apiKey) {
+        return isClaudeSelected() ? setClaudeApiKeySecure(apiKey) : setApiKeySecure(apiKey);
+    }
+
+    /** Rimuove dal Keystore la API Key del provider attivo. */
+    public void clearActiveAiApiKey() {
+        if (isClaudeSelected()) {
+            secretStore.removeSecret(SecretStore.KEY_CLAUDE_API_KEY);
+        } else {
+            secretStore.removeSecret(SecretStore.KEY_GEMINI_API_KEY);
+            prefs.edit().remove(KEY_API_KEY).apply();
+        }
     }
 
     /**
@@ -664,12 +796,15 @@ public class PrefsManager {
      * mascherando i segreti (max ultimi 4 caratteri) e omettendo dati personali in chiaro.
      */
     public String dumpRawPreferences() {
-        String maskedKey = SecretStore.maskForDisplay(getApiKey());
+        String maskedKey = SecretStore.maskForDisplay(getActiveAiApiKey());
 
         StringBuilder sb = new StringBuilder();
         sb.append("onboarding_done = ").append(isOnboardingCompleted()).append("\n");
-        sb.append("privacy_consent_accepted = ").append(isPrivacyConsentAccepted()).append("\n");
-        sb.append("privacy_consent_timestamp = ").append(getPrivacyConsentTimestamp()).append("\n");
+        sb.append("ai_provider = ").append(getAiProvider()).append("\n");
+        sb.append("privacy_consent_gemini = ").append(isPrivacyConsentAccepted()).append("\n");
+        sb.append("privacy_consent_gemini_ts = ").append(getPrivacyConsentTimestamp()).append("\n");
+        sb.append("privacy_consent_claude = ").append(isClaudePrivacyConsentAccepted()).append("\n");
+        sb.append("privacy_consent_claude_ts = ").append(getClaudePrivacyConsentTimestamp()).append("\n");
         sb.append("screen_security_enabled = ").append(isScreenSecurityEnabled()).append("\n");
         sb.append("profile_configured = ").append(!getUserFirstName().isEmpty()).append("\n");
         sb.append("user_avatar_color = ").append(getUserAvatarColor()).append("\n");
@@ -681,7 +816,7 @@ public class PrefsManager {
         sb.append("custom_accent_color = ").append(getCustomColor()).append("\n");
         sb.append("active_brand = ").append(getBrand()).append("\n");
         sb.append("custom_brands_json = ").append(prefs.getString(KEY_CUSTOM_BRANDS, "[]")).append("\n");
-        sb.append("gemini_api_key = ").append(maskedKey).append("\n");
+        sb.append("active_ai_api_key = ").append(maskedKey).append("\n");
         sb.append("update_server_url = ").append(getUpdateUrl()).append("\n");
         sb.append("auto_check_update = ").append(isAutoCheckUpdate()).append("\n");
         return sb.toString();
@@ -925,8 +1060,13 @@ public class PrefsManager {
             cb.append(customBrands.get(i));
         }
         sb.append("custom_brands=").append(cb).append("\n");
-        if (includeSecrets && !getApiKey().isEmpty()) {
-            sb.append("gemini_api_key=").append(getApiKey()).append("\n");
+        sb.append("ai_provider=").append(getAiProvider()).append("\n");
+        if (includeSecrets) {
+            if (isClaudeSelected() && !getClaudeApiKey().isEmpty()) {
+                sb.append("claude_api_key=").append(getClaudeApiKey()).append("\n");
+            } else if (!isClaudeSelected() && !getApiKey().isEmpty()) {
+                sb.append("gemini_api_key=").append(getApiKey()).append("\n");
+            }
         }
         sb.append("update_server_url=").append(getUpdateUrl()).append("\n");
         sb.append("auto_check_update=").append(isAutoCheckUpdate()).append("\n");
@@ -939,6 +1079,10 @@ public class PrefsManager {
         sb.append("privacy_consent_accepted=").append(isPrivacyConsentAccepted()).append("\n");
         if (getPrivacyConsentTimestamp() > 0L) {
             sb.append("privacy_consent_timestamp=").append(getPrivacyConsentTimestamp()).append("\n");
+        }
+        sb.append("claude_privacy_consent_accepted=").append(isClaudePrivacyConsentAccepted()).append("\n");
+        if (getClaudePrivacyConsentTimestamp() > 0L) {
+            sb.append("claude_privacy_consent_timestamp=").append(getClaudePrivacyConsentTimestamp()).append("\n");
         }
         sb.append("sync_gemini_api_key=").append(isSyncGeminiApiKeyEnabled()).append("\n");
         return sb.toString();
@@ -1009,9 +1153,21 @@ public class PrefsManager {
                         applied++;
                     }
                     break;
+                case "ai_provider":
+                    if (AI_PROVIDER_CLAUDE.equalsIgnoreCase(val) || AI_PROVIDER_GEMINI.equalsIgnoreCase(val)) {
+                        switchAiProvider(val);
+                        applied++;
+                    }
+                    break;
                 case "gemini_api_key":
                     if (!val.isEmpty()) {
-                        setApiKey(val);
+                        setApiKeySecure(val);
+                        applied++;
+                    }
+                    break;
+                case "claude_api_key":
+                    if (!val.isEmpty()) {
+                        setClaudeApiKeySecure(val);
                         applied++;
                     }
                     break;
@@ -1029,20 +1185,16 @@ public class PrefsManager {
                     applied++;
                     break;
                 case "debug_mode":
-                    if (BuildConfig.DEBUG) {
-                        setDebugMode("true".equalsIgnoreCase(val) || "1".equals(val));
-                        applied++;
-                    }
+                    setDebugMode("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
                     break;
                 case "logging_enabled":
                     setLoggingEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
                     applied++;
                     break;
                 case "cheat_pdf_enabled":
-                    if (BuildConfig.DEBUG) {
-                        setCheatPdfEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
-                        applied++;
-                    }
+                    setCheatPdfEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
                     break;
                 case "user_first_name":
                     setUserFirstName(val);
@@ -1072,6 +1224,19 @@ public class PrefsManager {
                         long ts = Long.parseLong(val);
                         if (ts > 0L && isPrivacyConsentAccepted()) {
                             prefs.edit().putLong(KEY_PRIVACY_CONSENT_AT, ts).apply();
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                    break;
+                case "claude_privacy_consent_accepted":
+                    setClaudePrivacyConsentAccepted("true".equalsIgnoreCase(val) || "1".equals(val));
+                    applied++;
+                    break;
+                case "claude_privacy_consent_timestamp":
+                    try {
+                        long ts = Long.parseLong(val);
+                        if (ts > 0L && isClaudePrivacyConsentAccepted()) {
+                            prefs.edit().putLong(KEY_CLAUDE_PRIVACY_CONSENT_AT, ts).apply();
                         }
                     } catch (NumberFormatException ignored) {
                     }

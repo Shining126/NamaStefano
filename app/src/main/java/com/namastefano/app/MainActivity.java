@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
     static final int REQ_SETTINGS_NOTIFICATIONS = 1016;
 
     static final String AI_STUDIO_KEYS_URL = "https://aistudio.google.com/api-keys";
+    static final String CLAUDE_CONSOLE_KEYS_URL = "https://console.anthropic.com/settings/keys";
 
     // Chiavi di stato salvate tra rotazioni/ricreazioni dell'Activity
     private static final String STATE_CAMERA_FILE = "pending_camera_file";
@@ -159,10 +160,8 @@ public class MainActivity extends Activity {
             syncController = new DiamondSyncController(this);
             settingsController = new SettingsTabController(this);
             settingsController.setPendingExportZipIncludeMovements(restoredExportZipMovements);
-            if (BuildConfig.DEBUG) {
-                debugController = new DebugTabController(this);
-                unitTestController = new UnitTestTabController(this);
-            }
+            debugController = new DebugTabController(this);
+            unitTestController = new UnitTestTabController(this);
 
             if (getIntent() != null && getIntent().getBooleanExtra(GeminiAnalysisService.EXTRA_OPEN_AI_RESULT, false)) {
                 activeTab = TAB_AI;
@@ -613,6 +612,17 @@ public class MainActivity extends Activity {
         appTitle.setLetterSpacing(-0.02f);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
         appTitle.setTextColor(palette.textPrimary);
+        // Tenendo premuto "Diamond Stock IA" nella sezione Stock si attiva/disattiva la Modalità Debug
+        appTitle.setOnLongClickListener(v -> {
+            if (activeTab != TAB_STOCK) return false;
+            boolean next = !prefs.isDebugMode();
+            prefs.setDebugMode(next);
+            AppLogger.i("DEBUG", "Modalità Debug " + (next ? "ATTIVATA" : "DISATTIVATA")
+                    + " (pressione prolungata titolo su Stock)");
+            uiKit.toast(next ? "Modalità Debug attivata" : "Modalità Debug disattivata");
+            onDebugModeChanged(next);
+            return true;
+        });
         if (debugOn) {
             // In Modalità Debug, 3 tocchi ravvicinati sul titolo aprono la pagina nascosta Unit Test
             appTitle.setOnClickListener(v -> {
@@ -668,7 +678,7 @@ public class MainActivity extends Activity {
         windowFrame.addView(rootLayout, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (BuildConfig.DEBUG && debugOn) {
+        if (debugOn) {
             DebugBannerView banner = new DebugBannerView(this);
             banner.setElevation(uiKit.dp(12));
             FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(uiKit.dp(68), uiKit.dp(68));
@@ -696,9 +706,9 @@ public class MainActivity extends Activity {
             contentContainer.addView(stockController.buildView());
         } else if (activeTab == TAB_ROADMAP) {
             contentContainer.addView(roadmapController.buildView());
-        } else if (BuildConfig.DEBUG && activeTab == TAB_DEBUG && prefs.isDebugMode() && debugController != null) {
+        } else if (activeTab == TAB_DEBUG && prefs.isDebugMode() && debugController != null) {
             contentContainer.addView(debugController.buildView());
-        } else if (BuildConfig.DEBUG && activeTab == TAB_UNIT_TESTS && prefs.isDebugMode() && unitTestController != null) {
+        } else if (activeTab == TAB_UNIT_TESTS && prefs.isDebugMode() && unitTestController != null) {
             contentContainer.addView(unitTestController.buildView());
         } else {
             contentContainer.addView(settingsController.buildView());

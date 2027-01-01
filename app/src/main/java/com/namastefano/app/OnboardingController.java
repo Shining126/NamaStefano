@@ -86,11 +86,14 @@ public class OnboardingController {
     private final List<String> showcaseCustomBrands = new ArrayList<>();
     private String showcaseTheme = PrefsManager.THEME_AUTO;
     private String showcaseCustomColor = ThemePalette.CUSTOM_COLORS[0];
+    private String showcaseAiProvider = PrefsManager.AI_PROVIDER_GEMINI;
     private String showcaseApiKey = "";
     private String showcaseSyncServer = "";
     private String showcaseSyncEmail = "";
-    private boolean showcasePrivacyAccepted = false;
+    private boolean showcaseGeminiPrivacyAccepted = false;
+    private boolean showcaseClaudePrivacyAccepted = false;
     private long showcaseAvatarSeed = 0L;
+    private String wizardAiProvider = PrefsManager.AI_PROVIDER_GEMINI;
 
     public OnboardingController(MainActivity host) {
         this.host = host;
@@ -119,10 +122,12 @@ public class OnboardingController {
         showcaseCustomBrands.clear();
         showcaseTheme = PrefsManager.THEME_AUTO;
         showcaseCustomColor = ThemePalette.CUSTOM_COLORS[0];
+        showcaseAiProvider = PrefsManager.AI_PROVIDER_GEMINI;
         showcaseApiKey = "";
         showcaseSyncServer = "";
         showcaseSyncEmail = "";
-        showcasePrivacyAccepted = false;
+        showcaseGeminiPrivacyAccepted = false;
+        showcaseClaudePrivacyAccepted = false;
         showcaseAvatarSeed = generateRandomAvatarSeed(0L);
         wantsDataRecovery = false;
         recoveryUseServer = true;
@@ -161,6 +166,7 @@ public class OnboardingController {
      */
     public void showOnboardingAnimation() {
         showcaseMode = false;
+        wizardAiProvider = host.getPrefs().getAiProvider();
         showOnboardingAnimation(false);
     }
 
@@ -169,7 +175,6 @@ public class OnboardingController {
      * e tutti gli step del Wizard in anteprima interattiva senza salvare o modificare alcun dato reale.
      */
     public void showShowcaseAnimation() {
-        if (!BuildConfig.DEBUG) return;
         showcaseMode = true;
         resetShowcaseState();
         showOnboardingAnimation(false);
@@ -483,6 +488,10 @@ public class OnboardingController {
                 R.drawable.ic_ai,
                 R.drawable.ic_ai
         };
+        final String activeWizardProvider = showcaseMode ? showcaseAiProvider : wizardAiProvider;
+        final boolean isClaudeWizard = PrefsManager.AI_PROVIDER_CLAUDE.equals(activeWizardProvider);
+        final String wizardProviderName = isClaudeWizard ? "Anthropic Claude" : "Google Gemini";
+
         String[] titles = {
                 "Vuoi recuperare\ni tuoi dati?",
                 "Recupera\ni tuoi dati",
@@ -490,8 +499,8 @@ public class OnboardingController {
                 "Scegli il tuo\nbrand",
                 "Scegli lo stile\ndell'app",
                 "Attiva le\nnotifiche",
-                "Privacy e\nGemini AI",
-                "Collega\nGemini AI"
+                "Motore AI\ne Privacy",
+                "Collega\n" + wizardProviderName
         };
         String[] subtitles = {
                 syncEnabled
@@ -504,8 +513,8 @@ public class OnboardingController {
                 "Usato come contesto nell'analisi AI dei fogli giacenza. Potrai cambiarlo quando vuoi.",
                 "Prova i temi scuri, chiari o i 30 colori personalizzati con anteprima dal vivo.",
                 "Ti avvisiamo appena l'analisi della giacenza è pronta, anche se chiudi l'app o spegni lo schermo.",
-                "Prima di collegare la tua API Key, leggi come vengono trattati i dati e come funzionano i limiti gratuiti Google.",
-                "Inserisci la tua API Key per analizzare foto e tabulati (opzionale)."
+                "Scegli il motore AI (puoi configurarne solo uno alla volta) e accetta la relativa informativa privacy.",
+                "Inserisci la tua API Key " + wizardProviderName + " per analizzare foto e tabulati (opzionale)."
         };
 
         // 1) Barra superiore stile Pixel: pulsante circolare "←" a sinistra, icona step centrata, contatore a destra
@@ -933,14 +942,43 @@ public class OnboardingController {
             pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         } else if (step == 6) {
-            // STEP 6: Consenso Privacy & utilizzo Google Gemini API Key (prima di inserire la API Key)
-            LinearLayout privacyCard = buildPrivacyConsentSection(privacyCbRef);
+            // STEP 6: Scelta esclusiva Motore AI (Google Gemini o Anthropic Claude) + Clausola Privacy dedicata
+            LinearLayout providerRow = new LinearLayout(host);
+            providerRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams prRowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            prRowLp.topMargin = ui.dp(14);
+
+            TextView geminiChip = ui.createChipButton("Google Gemini", !isClaudeWizard);
+            geminiChip.setOnClickListener(v -> {
+                if (isClaudeWizard) {
+                    if (showcaseMode) showcaseAiProvider = PrefsManager.AI_PROVIDER_GEMINI;
+                    else wizardAiProvider = PrefsManager.AI_PROVIDER_GEMINI;
+                    showOnboardingStep(6, 0);
+                }
+            });
+            LinearLayout.LayoutParams gcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            gcLp.rightMargin = ui.dp(8);
+            providerRow.addView(geminiChip, gcLp);
+
+            TextView claudeChip = ui.createChipButton("Anthropic Claude", isClaudeWizard);
+            claudeChip.setOnClickListener(v -> {
+                if (!isClaudeWizard) {
+                    if (showcaseMode) showcaseAiProvider = PrefsManager.AI_PROVIDER_CLAUDE;
+                    else wizardAiProvider = PrefsManager.AI_PROVIDER_CLAUDE;
+                    showOnboardingStep(6, 0);
+                }
+            });
+            providerRow.addView(claudeChip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            pageBody.addView(providerRow, prRowLp);
+
+            LinearLayout privacyCard = buildPrivacyConsentSection(privacyCbRef, activeWizardProvider);
             LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pcLp.topMargin = ui.dp(18);
+            pcLp.topMargin = ui.dp(14);
             pageBody.addView(privacyCard, pcLp);
         } else if (step == 7) {
-            // STEP 7: Gemini API Key (opzionale)
+            // STEP 7: API Key del solo motore AI scelto (opzionale)
             FrameLayout heroWrap = createExpressiveHero(ui.dp(136), heroShapeColor);
             ImageView aiIc = new ImageView(host);
             aiIc.setImageResource(R.drawable.ic_ai);
@@ -956,7 +994,9 @@ public class OnboardingController {
             pageBody.addView(heroCenter, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-            EditText apiInput = ui.createStyledEditText("Incolla qui la tua Gemini API Key...");
+            EditText apiInput = ui.createStyledEditText(isClaudeWizard
+                    ? "Incolla qui la tua Claude API Key (sk-ant-...)..."
+                    : "Incolla qui la tua Gemini API Key...");
             apiInput.setText(showcaseMode ? showcaseApiKey : "");
             apiInput.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -968,10 +1008,11 @@ public class OnboardingController {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             apiKeyRef[0] = apiInput;
 
-            if (!showcaseMode && !prefs.getApiKey().isEmpty()) {
+            String existingKey = isClaudeWizard ? prefs.getClaudeApiKey() : prefs.getApiKey();
+            if (!showcaseMode && !existingKey.isEmpty()) {
                 TextView savedHint = new TextView(host);
-                savedHint.setText("Chiave già salvata nell'archivio sicuro: "
-                        + SecretStore.maskForDisplay(prefs.getApiKey())
+                savedHint.setText("Chiave " + wizardProviderName + " già salvata nell'archivio sicuro: "
+                        + SecretStore.maskForDisplay(existingKey)
                         + " (lascia vuoto per mantenerla)");
                 savedHint.setTextSize(12);
                 savedHint.setTextColor(palette.textSecondary);
@@ -989,12 +1030,17 @@ public class OnboardingController {
             hrLp.topMargin = ui.dp(10);
 
             TextView apiLink = new TextView(host);
-            apiLink.setText("Crea gratis su Google AI Studio ↗");
+            apiLink.setText(isClaudeWizard
+                    ? "Apri Anthropic Console (API Keys) ↗"
+                    : "Crea gratis su Google AI Studio ↗");
             apiLink.setTextSize(13);
             apiLink.setTypeface(Typeface.DEFAULT_BOLD);
             apiLink.setTextColor(palette.accent);
             apiLink.setPaintFlags(apiLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-            apiLink.setOnClickListener(v -> ui.openExternalHttpsLink(MainActivity.AI_STUDIO_KEYS_URL));
+            final String consoleUrl = isClaudeWizard
+                    ? MainActivity.CLAUDE_CONSOLE_KEYS_URL
+                    : MainActivity.AI_STUDIO_KEYS_URL;
+            apiLink.setOnClickListener(v -> ui.openExternalHttpsLink(consoleUrl));
             helperRow.addView(apiLink, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -1347,13 +1393,17 @@ public class OnboardingController {
             Button acceptPill = createPixelFullPill("Accetto e continua", true);
             acceptPill.setOnClickListener(v -> {
                 if (privacyCbRef[0] == null || !privacyCbRef[0].isChecked()) {
-                    ui.toast("Spunta la casella per confermare di aver letto l'informativa privacy e limiti Google.");
+                    ui.toast("Spunta la casella per accettare l'informativa privacy di " + wizardProviderName + ".");
                     return;
                 }
                 if (showcaseMode) {
-                    showcasePrivacyAccepted = true;
+                    if (isClaudeWizard) showcaseClaudePrivacyAccepted = true;
+                    else showcaseGeminiPrivacyAccepted = true;
                 } else {
-                    prefs.setPrivacyConsentAccepted(true);
+                    if (!activeWizardProvider.equals(prefs.getAiProvider())) {
+                        prefs.switchAiProvider(activeWizardProvider);
+                    }
+                    prefs.setPrivacyConsentAcceptedFor(activeWizardProvider, true);
                 }
                 showOnboardingStep(7, 1);
             });
@@ -1364,10 +1414,13 @@ public class OnboardingController {
             Button finishPill = createPixelFullPill("Completa configurazione", true);
             finishPill.setOnClickListener(v -> {
                 if (!showcaseMode) {
+                    if (!activeWizardProvider.equals(prefs.getAiProvider())) {
+                        prefs.switchAiProvider(activeWizardProvider);
+                    }
                     if (apiKeyRef[0] != null) {
                         String entered = apiKeyRef[0].getText().toString().trim();
                         if (!entered.isEmpty()) {
-                            boolean savedEncrypted = prefs.setApiKeySecure(entered);
+                            boolean savedEncrypted = prefs.setActiveAiApiKeySecure(entered);
                             if (!savedEncrypted) {
                                 ui.toast("Archivio sicuro non disponibile: API Key tenuta solo in memoria per questa sessione.");
                             }
@@ -1377,8 +1430,6 @@ public class OnboardingController {
                         prefs.setSyncGeminiApiKeyEnabled(regSyncApiCbRef[0].isChecked());
                     }
                 }
-                // Conclude sempre il Wizard qui: se connesso al server sincronizza tutto (inclusa API Key se spuntata),
-                // se avviato "da zero" in locale entra direttamente nell'app senza richiedere il server.
                 finishOnboarding(alreadyAuthed);
             });
             bottomStack.addView(finishPill, new LinearLayout.LayoutParams(
@@ -1545,10 +1596,10 @@ public class OnboardingController {
             }
             if (needPrivacy) {
                 if (privacyCbRef[0] == null || !privacyCbRef[0].isChecked()) {
-                    ui.toast("Accetta l'informativa privacy e utilizzo Gemini AI per proseguire.");
+                    ui.toast("Accetta l'informativa privacy del motore AI per proseguire.");
                     return;
                 }
-                prefs.setPrivacyConsentAccepted(true);
+                prefs.setActiveAiPrivacyConsentAccepted(true);
             }
             AppLogger.ok("MIGRATION", "Migrazione profilo e consenso privacy completata");
             host.enterMainApp();
@@ -1566,11 +1617,16 @@ public class OnboardingController {
 
     // ==================== SEZIONI RIUTILIZZABILI (PRIVACY & PROFILO) ====================
 
-    /** Costruisce il blocco informativo su privacy, dati inviati a Gemini e limiti/tariffe Google + checkbox consenso. */
     private LinearLayout buildPrivacyConsentSection(CheckBox[] cbOut) {
+        return buildPrivacyConsentSection(cbOut, host.getPrefs().getAiProvider());
+    }
+
+    /** Costruisce il blocco informativo privacy & tariffe specifico per Google Gemini o Anthropic Claude. */
+    private LinearLayout buildPrivacyConsentSection(CheckBox[] cbOut, String provider) {
         ThemePalette palette = host.getPalette();
         PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
+        boolean isClaude = PrefsManager.AI_PROVIDER_CLAUDE.equalsIgnoreCase(provider);
 
         LinearLayout box = new LinearLayout(host);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1578,15 +1634,20 @@ public class OnboardingController {
         box.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
 
         TextView head1 = new TextView(host);
-        head1.setText("Trattamento dei dati con Google Gemini");
+        head1.setText(isClaude
+                ? "Trattamento dei dati con Anthropic Claude"
+                : "Trattamento dei dati con Google Gemini");
         head1.setTextSize(14);
         head1.setTypeface(Typeface.DEFAULT_BOLD);
         head1.setTextColor(palette.textPrimary);
         box.addView(head1);
 
         TextView p1 = new TextView(host);
-        p1.setText("• Le foto o i documenti che scegli nella sezione AI vengono inviati direttamente alle API di Google Gemini usando la tua API Key personale per estrarre modelli e giacenze.\n"
-                + "• L'app non utilizza server intermedi di terze parti: la API Key è cifrata nell'Android Keystore, mentre inventario, snapshot e impostazioni restano salvati nella cartella privata del dispositivo (non cifrata dall'app e non inclusa nei backup cloud Android).");
+        p1.setText(isClaude
+                ? "• Le foto o i documenti che scegli nella sezione AI vengono inviati direttamente alle API di Anthropic Claude (api.anthropic.com) usando la tua API Key personale per estrarre modelli e giacenze.\n"
+                        + "• L'app non utilizza server intermedi di terze parti: la API Key è cifrata nell'Android Keystore, mentre inventario, snapshot e impostazioni restano nella cartella privata del dispositivo (non cifrata dall'app ed esclusa dai backup cloud Android)."
+                : "• Le foto o i documenti che scegli nella sezione AI vengono inviati direttamente alle API di Google Gemini usando la tua API Key personale per estrarre modelli e giacenze.\n"
+                        + "• L'app non utilizza server intermedi di terze parti: la API Key è cifrata nell'Android Keystore, mentre inventario, snapshot e impostazioni restano salvati nella cartella privata del dispositivo (non cifrata dall'app e non inclusa nei backup cloud Android).");
         p1.setTextSize(13);
         p1.setLineSpacing(ui.dp(2), 1f);
         p1.setTextColor(palette.textSecondary);
@@ -1596,7 +1657,9 @@ public class OnboardingController {
         box.addView(p1, p1Lp);
 
         TextView head2 = new TextView(host);
-        head2.setText("Limiti gratuiti e tariffe Google");
+        head2.setText(isClaude
+                ? "Crediti API e tariffe Anthropic"
+                : "Limiti gratuiti e tariffe Google");
         head2.setTextSize(14);
         head2.setTypeface(Typeface.DEFAULT_BOLD);
         head2.setTextColor(palette.textPrimary);
@@ -1606,8 +1669,11 @@ public class OnboardingController {
         box.addView(head2, h2Lp);
 
         TextView p2 = new TextView(host);
-        p2.setText("• L'uso delle API Google Gemini è gratuito fino ai limiti di quota stabiliti da Google su Google AI Studio.\n"
-                + "• Oltre tali limiti (o se attivi la fatturazione sul tuo account Google) si applica esclusivamente il tariffario imposto da Google e non da questa applicazione.");
+        p2.setText(isClaude
+                ? "• L'uso delle API Anthropic Claude richiede un account e crediti API configurati su Anthropic Console.\n"
+                        + "• Tutti i costi a consumo e i limiti d'uso sono stabiliti e fatturati esclusivamente da Anthropic e non da questa applicazione."
+                : "• L'uso delle API Google Gemini è gratuito fino ai limiti di quota stabiliti da Google su Google AI Studio.\n"
+                        + "• Oltre tali limiti (o se attivi la fatturazione sul tuo account Google) si applica esclusivamente il tariffario imposto da Google e non da questa applicazione.");
         p2.setTextSize(13);
         p2.setLineSpacing(ui.dp(2), 1f);
         p2.setTextColor(palette.textSecondary);
@@ -1617,11 +1683,15 @@ public class OnboardingController {
         box.addView(p2, p2Lp);
 
         CheckBox consentCb = new CheckBox(host);
-        consentCb.setText("Ho letto e compreso l'informativa sulla privacy, l'invio dei dati a Google Gemini tramite la mia API Key e i limiti/tariffe imposti da Google.");
+        consentCb.setText(isClaude
+                ? "Ho letto e compreso l'informativa sulla privacy, l'invio dei dati ad Anthropic Claude tramite la mia API Key e i costi/tariffe imposti da Anthropic."
+                : "Ho letto e compreso l'informativa sulla privacy, l'invio dei dati a Google Gemini tramite la mia API Key e i limiti/tariffe imposti da Google.");
         consentCb.setTextSize(13);
         consentCb.setTypeface(Typeface.DEFAULT_BOLD);
         consentCb.setTextColor(palette.textPrimary);
-        consentCb.setChecked(showcaseMode ? showcasePrivacyAccepted : prefs.isPrivacyConsentAccepted());
+        consentCb.setChecked(showcaseMode
+                ? (isClaude ? showcaseClaudePrivacyAccepted : showcaseGeminiPrivacyAccepted)
+                : prefs.isPrivacyConsentAcceptedFor(provider));
         consentCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

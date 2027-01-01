@@ -35,9 +35,10 @@ public class AppLogger {
 
     // Pattern di redazione per i segreti e i dati personali di tutti i servizi usati dall'app
     private static final Pattern PAT_GEMINI_KEY = Pattern.compile("AIza[0-9A-Za-z_\\-]{16,}");
+    private static final Pattern PAT_CLAUDE_KEY = Pattern.compile("sk-ant-[0-9A-Za-z_\\-]{16,}");
     private static final Pattern PAT_BEARER = Pattern.compile("(?i)Bearer\\s+[A-Za-z0-9._\\-+/=]{8,}");
     private static final Pattern PAT_KV_SECRET = Pattern.compile(
-            "(?i)(x-goog-api-key|gemini_api_key|api[_-]?key|password|diamdsync_token|access_token|refresh_token|authorization|secret)(\\s*[:=]\\s*\"?)([^\"\\s,;}\\]]+)(\"?)");
+            "(?i)(x-goog-api-key|x-api-key|gemini_api_key|claude_api_key|api[_-]?key|password|diamdsync_token|access_token|refresh_token|authorization|secret)(\\s*[:=]\\s*\"?)([^\"\\s,;}\\]]+)(\"?)");
     private static final Pattern PAT_QUERY_KEY = Pattern.compile("(?i)([?&](?:key|token|api_key|password)=)([^&\\s]+)");
     private static final Pattern PAT_EMAIL = Pattern.compile("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}");
 
@@ -87,6 +88,7 @@ public class AppLogger {
     public static String redactSecrets(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         String out = PAT_GEMINI_KEY.matcher(raw).replaceAll("[REDACTED_API_KEY]");
+        out = PAT_CLAUDE_KEY.matcher(out).replaceAll("[REDACTED_CLAUDE_KEY]");
         out = PAT_BEARER.matcher(out).replaceAll("Bearer [REDACTED]");
         out = PAT_KV_SECRET.matcher(out).replaceAll("$1$2[REDACTED]$4");
         out = PAT_QUERY_KEY.matcher(out).replaceAll("$1[REDACTED]");
@@ -135,9 +137,8 @@ public class AppLogger {
         write("ERROR", tag, message, t);
     }
 
-    /** Salva in memoria metadati e corpo redatto dell'ultima risposta HTTP di Gemini (solo Debug). */
+    /** Salva in memoria metadati e corpo redatto dell'ultima risposta HTTP AI (Gemini/Claude). */
     public static void setLastGeminiDump(String meta, String rawBody) {
-        if (!BuildConfig.DEBUG) return;
         synchronized (LOCK) {
             String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             StringBuilder sb = new StringBuilder();
@@ -156,9 +157,8 @@ public class AppLogger {
         }
     }
 
-    /** Salva in memoria metadati e JSON redatto dell'ultimo controllo aggiornamenti OTA (solo Debug). */
+    /** Salva in memoria metadati e JSON redatto dell'ultimo controllo aggiornamenti OTA. */
     public static void setLastUpdateDump(String meta, String rawBody) {
-        if (!BuildConfig.DEBUG) return;
         synchronized (LOCK) {
             String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             StringBuilder sb = new StringBuilder();
@@ -177,9 +177,8 @@ public class AppLogger {
         }
     }
 
-    /** Salva in memoria metadati e risposta redatta dell'ultima chiamata sync (solo Debug). */
+    /** Salva in memoria metadati e risposta redatta dell'ultima chiamata sync. */
     public static void setLastSyncDump(String meta, String rawBody) {
-        if (!BuildConfig.DEBUG) return;
         synchronized (LOCK) {
             String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             StringBuilder sb = new StringBuilder();
