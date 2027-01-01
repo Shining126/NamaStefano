@@ -119,7 +119,7 @@ public class ClaudeClient {
                         + " | Latenza: " + elapsedMs + " ms"
                         + "\nMIME: " + safeMime
                         + " | File: " + (fileBytes.length / 1024) + " KB";
-                AppLogger.setLastGeminiDump(meta, responseBody);
+                AppLogger.setLastAiDump(PrefsManager.AI_PROVIDER_CLAUDE, meta, responseBody);
 
                 if (code >= 200 && code < 300) {
                     GeminiClient.AnalysisResult parsed = parseItemsFromResponse(responseBody);

@@ -159,12 +159,94 @@ public class AppUpdater {
 
     /** Estrae l'impronta SHA-256 (64 caratteri hex) da una stringa o dal contenuto di un file {@code .sha256}. */
     static String parseSha256Hex(String rawText) {
+        return parseSha256ForAsset(rawText, null);
+    }
+
+    /**
+     * Estrae l'impronta SHA-256 (64 caratteri hex) da un file {@code SHA256SUMS.txt} multi-riga
+     * o da un file {@code .apk.sha256} singolo, verificando la corrispondenza del nome file quando presente.
+     */
+    static String parseSha256ForAsset(String rawText, String expectedFilename) {
         if (rawText == null) return "";
-        String clean = rawText.trim();
-        if (clean.isEmpty()) return "";
-        int space = clean.indexOf(' ');
-        String token = (space > 0 ? clean.substring(0, space) : clean).trim().toLowerCase(Locale.ROOT);
-        return token.matches("^[0-9a-f]{64}$") ? token : "";
+        String normExpected = normalizeAssetName(expectedFilename);
+        String[] lines = rawText.split("\\r?\\n");
+        int validCount = 0;
+        String singleHash = "";
+        boolean singleHadName = false;
+
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+
+            int ws = -1;
+            for (int i = 0; i < line.length(); i++) {
+                if (Character.isWhitespace(line.charAt(i))) {
+                    ws = i;
+                    break;
+                }
+            }
+            String token = (ws > 0 ? line.substring(0, ws) : line).trim().toLowerCase(Locale.ROOT);
+            if (!token.matches("^[0-9a-f]{64}$")) continue;
+
+            String lineFile = (ws > 0) ? normalizeAssetName(line.substring(ws).trim()) : "";
+            validCount++;
+            singleHash = token;
+            singleHadName = !lineFile.isEmpty();
+
+            if (!normExpected.isEmpty() && !lineFile.isEmpty() && lineFile.equalsIgnoreCase(normExpected)) {
+                return token;
+            }
+        }
+
+        if (validCount == 1 && (normExpected.isEmpty() || !singleHadName)) {
+            return singleHash;
+        }
+        return "";
+    }
+
+    private static String normalizeAssetName(String rawName) {
+        if (rawName == null) return "";
+        String s = rawName.trim();
+        while (s.startsWith("*")) {
+            s = s.substring(1).trim();
+        }
+        int slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+        if (slash >= 0 && slash + 1 < s.length()) {
+            s = s.substring(slash + 1);
+        }
+        return s.trim();
+    }
+
+    /** Estrae il nome del file APK dal percorso URL (es. {@code NamaStefano2.1.0.apk}). */
+    static String extractFilenameFromUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return "";
+        try {
+            URI uri = new URI(rawUrl.trim());
+            return normalizeAssetName(uri.getPath());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * Deriva l'URL di {@code SHA256SUMS.txt} nella stessa cartella release dell'APK
+     * (es. {@code .../releases/download/v2.1.0/SHA256SUMS.txt}).
+     */
+    static String deriveSha256SumsUrl(String apkUrl) {
+        if (apkUrl == null || apkUrl.trim().isEmpty()) return "";
+        try {
+            URI uri = new URI(apkUrl.trim());
+            String path = uri.getPath();
+            if (path == null) return "";
+            int lastSlash = path.lastIndexOf('/');
+            if (lastSlash < 0) return "";
+            String sumsPath = path.substring(0, lastSlash + 1) + "SHA256SUMS.txt";
+            URI sumsUri = new URI(uri.getScheme(), uri.getAuthority(), sumsPath, null, null);
+            String candidate = sumsUri.toString();
+            return isAllowedApkDownloadUrl(candidate) ? candidate : "";
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     /** Confronta in tempo costante l'impronta SHA-256 calcolata con quella esadecimale attesa. */
@@ -244,19 +326,24 @@ public class AppUpdater {
                 String remoteName = (tag.startsWith("v") || tag.startsWith("V")) ? tag.substring(1) : tag;
                 String changelog = json.optString("body", "").trim();
                 String apkUrl = "";
-                String shaAssetUrl = "";
+                String apkName = "";
+                String shaSumsAssetUrl = "";
+                String shaSidecarAssetUrl = "";
                 JSONArray assets = json.optJSONArray("assets");
                 if (assets != null) {
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject asset = assets.optJSONObject(i);
                         if (asset == null) continue;
-                        String name = asset.optString("name", "");
+                        String name = asset.optString("name", "").trim();
                         String dl = asset.optString("browser_download_url", "").trim();
                         String lower = name.toLowerCase(Locale.ROOT);
                         if (lower.endsWith(".apk") && !dl.isEmpty()) {
                             apkUrl = dl;
+                            apkName = name;
+                        } else if ("sha256sums.txt".equals(lower) && !dl.isEmpty()) {
+                            shaSumsAssetUrl = dl;
                         } else if (lower.endsWith(".apk.sha256") && !dl.isEmpty()) {
-                            shaAssetUrl = dl;
+                            shaSidecarAssetUrl = dl;
                         }
                     }
                 }
@@ -266,7 +353,10 @@ public class AppUpdater {
                 if (!isAllowedApkDownloadUrl(apkUrl)) {
                     throw new SecurityException("Link APK nella release fuori dall'elenco host consentiti.");
                 }
-                String sha256 = fetchOptionalSha256(shaAssetUrl);
+                String sha256 = fetchOptionalSha256(shaSumsAssetUrl, apkName, "SHA256SUMS.txt");
+                if (sha256.isEmpty()) {
+                    sha256 = fetchOptionalSha256(shaSidecarAssetUrl, apkName, ".apk.sha256");
+                }
                 boolean available = compareSemVer(remoteName, installedName) > 0;
                 long pseudoCode = available ? (installedCode + 1) : installedCode;
                 AppLogger.ok("UPDATE", "Controllo GitHub Release completato (" + elapsedMs + " ms): locale=v"
@@ -302,22 +392,28 @@ public class AppUpdater {
                 throw new SecurityException("Link APK non autorizzato: consentiti solo download HTTPS ufficiali GitHub.");
             }
 
-            // Se version.json non contiene apkSha256, prova automaticamente il file sidecar .apk.sha256 della release
+            // Se version.json non contiene apkSha256, scarica automaticamente SHA256SUMS.txt
+            // dalla stessa GitHub Release (con fallback al file sidecar .apk.sha256)
             if (apkSha256.isEmpty() && apkUrl.toLowerCase(Locale.ROOT).endsWith(".apk")) {
-                apkSha256 = fetchOptionalSha256(apkUrl + ".sha256");
+                String expectedFile = extractFilenameFromUrl(apkUrl);
+                apkSha256 = fetchOptionalSha256(deriveSha256SumsUrl(apkUrl), expectedFile, "SHA256SUMS.txt");
+                if (apkSha256.isEmpty()) {
+                    apkSha256 = fetchOptionalSha256(apkUrl + ".sha256", expectedFile, ".apk.sha256");
+                }
             }
 
             boolean available = remoteCode > installedCode;
             AppLogger.ok("UPDATE", "Controllo OTA completato (" + elapsedMs + " ms): locale="
-                    + installedCode + ", remoto=" + remoteCode + " (v" + remoteName + ")");
+                    + installedCode + ", remoto=" + remoteCode + " (v" + remoteName + ")"
+                    + (apkSha256.isEmpty() ? "" : " | SHA-256 pronta"));
             return new UpdateInfo(remoteCode, remoteName, apkUrl, apkSha256, changelog, history, available);
         } finally {
             conn.disconnect();
         }
     }
 
-    /** Scarica l'eventuale file {@code .apk.sha256} dalla stessa release GitHub validata. */
-    private static String fetchOptionalSha256(String shaUrl) {
+    /** Scarica {@code SHA256SUMS.txt} o {@code .apk.sha256} dalla stessa release GitHub validata. */
+    private static String fetchOptionalSha256(String shaUrl, String expectedFilename, String sourceLabel) {
         if (shaUrl == null || shaUrl.trim().isEmpty() || !isAllowedApkDownloadUrl(shaUrl)) {
             return "";
         }
@@ -326,11 +422,15 @@ public class AppUpdater {
             conn = openWithValidatedRedirects(shaUrl, true, 10_000, 10_000);
             int code = conn.getResponseCode();
             if (code >= 200 && code < 300) {
-                String body = readStreamUtf8Bounded(conn.getInputStream(), 4096);
-                return parseSha256Hex(body);
+                String body = readStreamUtf8Bounded(conn.getInputStream(), 65536);
+                String hash = parseSha256ForAsset(body, expectedFilename);
+                if (!hash.isEmpty()) {
+                    AppLogger.ok("UPDATE", "Impronta SHA-256 caricata da " + sourceLabel + " per " + expectedFilename);
+                }
+                return hash;
             }
         } catch (Exception ignored) {
-            // Il file .sha256 potrebbe non esistere su release molto vecchie
+            // Il file checksum potrebbe non esistere su release molto vecchie
         } finally {
             if (conn != null) conn.disconnect();
         }

@@ -88,7 +88,7 @@ public class DebugTabController {
         LinearLayout rawCard = ui.createCard();
         rawCard.addView(ui.sectionTitle("Dati grezzi (Raw Inspector)"));
         rawCard.addView(ui.sectionSubtitle(
-                "Ispeziona le risposte grezze di Gemini, il file OTA, le preferenze e il contenuto del database SQLite."));
+                "Ispeziona le risposte grezze AI (Gemini / Claude), il file OTA, le preferenze e il contenuto del database SQLite."));
 
         LinearLayout rawRow1 = new LinearLayout(host);
         rawRow1.setOrientation(LinearLayout.HORIZONTAL);
@@ -96,15 +96,20 @@ public class DebugTabController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rr1Lp.topMargin = ui.dp(10);
 
-        Button rawGeminiBtn = ui.createPrimaryButton("Gemini JSON");
-        rawGeminiBtn.setOnClickListener(v -> ui.showRawTextDialog(
-                "Ultima chiamata Gemini (grezzo)", AppLogger.getLastGeminiDump(), "GeminiRaw"));
+        String activeAiProvider = prefs.getAiProvider();
+        boolean isClaude = PrefsManager.AI_PROVIDER_CLAUDE.equals(activeAiProvider);
+        String activeAiName = prefs.getActiveAiProviderDisplayName();
+        Button rawAiBtn = ui.createPrimaryButton(isClaude ? "Claude JSON" : "Gemini JSON");
+        rawAiBtn.setOnClickListener(v -> ui.showRawTextDialog(
+                "Ultima chiamata " + activeAiName + " (grezzo)",
+                AppLogger.getLastAiDump(activeAiProvider),
+                isClaude ? "ClaudeRaw" : "GeminiRaw"));
 
         Button rawOtaBtn = ui.createSecondaryButton("OTA version.json");
         rawOtaBtn.setOnClickListener(v -> ui.showRawTextDialog(
                 "Ultimo controllo OTA (grezzo)", AppLogger.getLastUpdateDump(), "OtaRaw"));
 
-        ui.addTwoButtons(rawRow1, rawGeminiBtn, rawOtaBtn);
+        ui.addTwoButtons(rawRow1, rawAiBtn, rawOtaBtn);
         rawCard.addView(rawRow1, rr1Lp);
 
         LinearLayout rawRow2 = new LinearLayout(host);
@@ -351,6 +356,7 @@ public class DebugTabController {
                 + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
                 + "Android: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n"
                 + "Tema: " + prefs.getTheme() + " | Accento: " + prefs.getCustomColor() + "\n"
+                + "Motore AI: " + prefs.getActiveAiProviderDisplayName() + "\n"
                 + "Brand attivo: " + prefs.getBrand() + "\n"
                 + "DB Stock: " + itemCount + " articoli | Snapshot: " + snapCount + "\n"
                 + "Log: " + (AppLogger.isEnabled() ? "ON" : "OFF") + " (" + logSize + ")";

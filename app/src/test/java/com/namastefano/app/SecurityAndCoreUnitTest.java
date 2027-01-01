@@ -262,6 +262,47 @@ public class SecurityAndCoreUnitTest {
     }
 
     @Test
+    public void appUpdater_sha256SumsParsingAndUrlDerivation() {
+        String apkUrl = "https://github.com/Shining126/NamaStefano/releases/download/v2.1.0/NamaStefano2.1.0.apk";
+        assertEquals(
+                "https://github.com/Shining126/NamaStefano/releases/download/v2.1.0/SHA256SUMS.txt",
+                AppUpdater.deriveSha256SumsUrl(apkUrl));
+        assertEquals("NamaStefano2.1.0.apk", AppUpdater.extractFilenameFromUrl(apkUrl));
+        assertEquals("", AppUpdater.deriveSha256SumsUrl("https://evil.example.com/NamaStefano2.1.0.apk"));
+
+        String hashA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        String hashB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        String multiLineSums = "# Release checksums\n"
+                + hashA + "  other-artifact.zip\n"
+                + hashB + " *./NamaStefano2.1.0.apk\n";
+
+        assertEquals(hashB, AppUpdater.parseSha256ForAsset(multiLineSums, "NamaStefano2.1.0.apk"));
+        assertEquals(hashA, AppUpdater.parseSha256ForAsset(multiLineSums, "other-artifact.zip"));
+        assertEquals("", AppUpdater.parseSha256ForAsset(multiLineSums, "MissingFile.apk"));
+        assertEquals("", AppUpdater.parseSha256ForAsset(hashA + "  OtherFile.apk\n", "NamaStefano2.1.0.apk"));
+        assertEquals(hashB, AppUpdater.parseSha256ForAsset(hashB + "\n", "NamaStefano2.1.0.apk"));
+    }
+
+    @Test
+    public void appLogger_isolatesGeminiAndClaudeDumps() {
+        AppLogger.clearLogs();
+        AppLogger.setLastAiDump(PrefsManager.AI_PROVIDER_GEMINI,
+                "Provider: Google Gemini | Model: gemini-3.8-flash",
+                "{\"key\":\"AIzaSySecretGeminiKeyValue1234567890\"}");
+        AppLogger.setLastAiDump(PrefsManager.AI_PROVIDER_CLAUDE,
+                "Provider: Anthropic Claude | Model: claude-sonnet-5-6",
+                "{\"x-api-key\":\"sk-ant-api03-SecretClaudeKeyValue1234567890\"}");
+
+        String gemDump = AppLogger.getLastAiDump(PrefsManager.AI_PROVIDER_GEMINI);
+        String claudeDump = AppLogger.getLastAiDump(PrefsManager.AI_PROVIDER_CLAUDE);
+
+        assertTrue(gemDump.contains("Google Gemini"));
+        assertFalse(gemDump.contains("AIzaSySecretGeminiKeyValue1234567890"));
+        assertTrue(claudeDump.contains("Anthropic Claude"));
+        assertFalse(claudeDump.contains("sk-ant-api03-SecretClaudeKeyValue1234567890"));
+    }
+
+    @Test
     public void externalLinksAndSyncUrlValidation() {
         assertTrue(UiKit.isSafeExternalHttpsUrl("https://aistudio.google.com/api-keys"));
         assertTrue(UiKit.isSafeExternalHttpsUrl("https://console.anthropic.com/settings/keys"));

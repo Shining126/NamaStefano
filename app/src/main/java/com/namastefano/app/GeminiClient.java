@@ -137,12 +137,12 @@ public class GeminiClient {
                         : conn.getErrorStream();
                 String responseBody = readAllBounded(stream, MAX_RESPONSE_BYTES);
 
-                String meta = "Model: " + model
+                String meta = "Provider: Google Gemini | Model: " + model
                         + "\nHTTP: " + code
                         + " | Latenza: " + elapsedMs + " ms"
                         + "\nMIME: " + safeMime
                         + " | File: " + (fileBytes.length / 1024) + " KB";
-                AppLogger.setLastGeminiDump(meta, responseBody);
+                AppLogger.setLastAiDump(PrefsManager.AI_PROVIDER_GEMINI, meta, responseBody);
 
                 if (code >= 200 && code < 300) {
                     AnalysisResult parsed = parseItemsFromResponse(responseBody);

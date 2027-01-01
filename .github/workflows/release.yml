@@ -95,7 +95,8 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
           sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
-          cat "${APK_NAME}.sha256"
+          sha256sum "${APK_NAME}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
           keytool -printcert -jarfile "${APK_NAME}" | grep -E "SHA256:|Owner:" || true
 
       - name: Always wipe decoded Release Keystore
@@ -111,16 +112,16 @@ jobs:
         run: |
           NOTES_FILE=".github/release-notes/${TAG}.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_NAME" "${APK_NAME}.sha256" --clobber
+            gh release upload "$TAG" "$APK_NAME" "${APK_NAME}.sha256" SHA256SUMS.txt --clobber
             if [ -f "$NOTES_FILE" ]; then
               gh release edit "$TAG" --notes-file "$NOTES_FILE"
             fi
           elif [ -f "$NOTES_FILE" ]; then
-            gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" \
+            gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" SHA256SUMS.txt \
               --title "NamaStefano $TAG" \
               --notes-file "$NOTES_FILE"
           else
-            gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" \
+            gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" SHA256SUMS.txt \
               --title "NamaStefano $TAG" \
               --generate-notes
           fi

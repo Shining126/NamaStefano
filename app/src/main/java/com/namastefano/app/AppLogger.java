@@ -47,8 +47,10 @@ public class AppLogger {
     private static volatile File logFile = null;
     private static volatile boolean crashHandlerInstalled = false;
 
-    // Buffer in memoria per l'ispettore dati grezzi nella scheda Debug (solo build di sviluppo)
-    private static String lastGeminiDump = "Nessuna chiamata Gemini effettuata in questa sessione.";
+    // Buffer in memoria per l'ispettore dati grezzi nella scheda Debug
+    private static String lastGeminiDump = "Nessuna chiamata Google Gemini effettuata in questa sessione.";
+    private static String lastClaudeDump = "Nessuna chiamata Anthropic Claude effettuata in questa sessione.";
+    private static String lastAiDump = "Nessuna chiamata AI (Gemini o Claude) effettuata in questa sessione.";
     private static String lastUpdateDump = "Nessun controllo OTA effettuato in questa sessione.";
     private static String lastSyncDump = "Nessuna chiamata sincronizzazione effettuata in questa sessione.";
 
@@ -137,8 +139,8 @@ public class AppLogger {
         write("ERROR", tag, message, t);
     }
 
-    /** Salva in memoria metadati e corpo redatto dell'ultima risposta HTTP AI (Gemini/Claude). */
-    public static void setLastGeminiDump(String meta, String rawBody) {
+    /** Salva in memoria metadati e corpo redatto dell'ultima risposta HTTP AI per provider (Gemini o Claude). */
+    public static void setLastAiDump(String provider, String meta, String rawBody) {
         synchronized (LOCK) {
             String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             StringBuilder sb = new StringBuilder();
@@ -147,14 +149,40 @@ public class AppLogger {
             if (rawBody != null && !rawBody.isEmpty()) {
                 sb.append("\n--- RISPOSTA GREZZA (REDATTA) ---\n").append(redactSecrets(rawBody));
             }
-            lastGeminiDump = sb.toString();
+            String formatted = sb.toString();
+            lastAiDump = formatted;
+            if (PrefsManager.AI_PROVIDER_CLAUDE.equalsIgnoreCase(provider)) {
+                lastClaudeDump = formatted;
+            } else {
+                lastGeminiDump = formatted;
+            }
         }
     }
 
-    public static String getLastGeminiDump() {
+    /** Restituisce l'ultimo dump HTTP redatto per il motore AI richiesto ({@code gemini} o {@code claude}). */
+    public static String getLastAiDump(String provider) {
         synchronized (LOCK) {
+            if (PrefsManager.AI_PROVIDER_CLAUDE.equalsIgnoreCase(provider)) {
+                return lastClaudeDump;
+            }
             return lastGeminiDump;
         }
+    }
+
+    /** Restituisce l'ultimo dump HTTP AI indipendentemente dal provider usato. */
+    public static String getLastAiDump() {
+        synchronized (LOCK) {
+            return lastAiDump;
+        }
+    }
+
+    /** Compatibilità: delega a {@link #setLastAiDump(String, String, String)} per Gemini. */
+    public static void setLastGeminiDump(String meta, String rawBody) {
+        setLastAiDump(PrefsManager.AI_PROVIDER_GEMINI, meta, rawBody);
+    }
+
+    public static String getLastGeminiDump() {
+        return getLastAiDump(PrefsManager.AI_PROVIDER_GEMINI);
     }
 
     /** Salva in memoria metadati e JSON redatto dell'ultimo controllo aggiornamenti OTA. */
@@ -304,7 +332,9 @@ public class AppLogger {
     /** Cancella sia il file di log attivo sia quello ruotato precedente e azzera i dump in memoria. */
     public static void clearLogs() {
         synchronized (LOCK) {
-            lastGeminiDump = "Nessuna chiamata Gemini effettuata in questa sessione.";
+            lastGeminiDump = "Nessuna chiamata Google Gemini effettuata in questa sessione.";
+            lastClaudeDump = "Nessuna chiamata Anthropic Claude effettuata in questa sessione.";
+            lastAiDump = "Nessuna chiamata AI (Gemini o Claude) effettuata in questa sessione.";
             lastUpdateDump = "Nessun controllo OTA effettuato in questa sessione.";
             lastSyncDump = "Nessuna chiamata sincronizzazione effettuata in questa sessione.";
             if (logFile == null) return;

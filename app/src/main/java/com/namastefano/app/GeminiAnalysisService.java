@@ -376,7 +376,8 @@ public class GeminiAnalysisService extends Service {
     // ==================== ESECUZIONE ANALISI & AVANZAMENTO ====================
 
     private void executeAnalysisJob(JobParams job) {
-        AppLogger.i("AI", "Avvio analisi in background (" + (job.isImage ? "foto" : "pdf") + ") - brand=" + job.brand);
+        AppLogger.i("AI", "Avvio analisi in background (" + (job.isImage ? "foto" : "pdf")
+                + ") - provider=" + job.aiProvider + " - brand=" + job.brand);
 
         worker.execute(() -> {
             try {

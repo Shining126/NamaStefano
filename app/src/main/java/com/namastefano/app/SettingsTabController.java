@@ -2227,7 +2227,7 @@ public class SettingsTabController {
         TextView msg = new TextView(host);
         msg.setText("Questa operazione eliminerà in modo irreversibile:\n"
                 + "• inventario, movimenti e tutti gli snapshot;\n"
-                + "• profilo, preferenze e Gemini API Key dall'Android Keystore;\n"
+                + "• profilo, preferenze e API Key AI (Gemini/Claude) dall'Android Keystore;\n"
                 + "• foto profilo locale, cache fotocamera e file di log.\n\n"
                 + "Non verranno toccati i file che hai già esportato (.zip, .xlsx, .csv, .conf, .log) nelle cartelle del dispositivo.");
         msg.setTextColor(palette.textSecondary);
