@@ -12,15 +12,23 @@ captures/
 .cxx/
 .externalNativeBuild/
 
-# Keystores & secrets
+# Keystores, certificates & secrets
+.env
+.env.*
+*.pem
+*.p12
 *.jks
 *.keystore
 *.conf
 keystore/
 keystore.properties
 
-# Local backups (not for GitHub)
+# Databases & local backups / exports (not for GitHub)
+*.db
+*.sqlite3
 old-bd/
+docs/
+svg-profile-export/
 
 # Built APK / AAB artifacts
 *.apk

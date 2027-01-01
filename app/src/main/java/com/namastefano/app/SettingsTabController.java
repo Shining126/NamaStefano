@@ -76,6 +76,9 @@ public class SettingsTabController {
     private int savedScrollY = 0;
     /** Scelta dell'utente sull'inclusione dei Movimenti nel prossimo export .zip. */
     private boolean pendingExportZipIncludeMovements = true;
+    /** Scelta esplicita dell'utente sull'inclusione della Gemini API Key nel prossimo export .zip / .conf. */
+    private boolean pendingExportZipIncludeSecrets = false;
+    private boolean pendingExportConfIncludeSecrets = false;
 
     public SettingsTabController(MainActivity host) {
         this.host = host;
@@ -135,11 +138,11 @@ public class SettingsTabController {
         topBlocks.add(styleBlock);
         col.addView(styleBlock.view);
 
-        // 3) Permessi (Notifiche + Galleria/Foto)
+        // 3) Permessi e Privacy (Notifiche, selettore di sistema, protezione schermata, consenso Gemini)
         LinearLayout permCard = buildPermissionsCard();
         topBlocks.add(new SearchBlock(
                 permCard,
-                "permessi autorizzazioni notifiche galleria foto immagini media accesso"));
+                "permessi privacy sicurezza autorizzazioni notifiche foto screenshot schermata flag secure consenso gemini revoca"));
         col.addView(permCard);
 
         // 4) Backup e Trasferimento (.zip con .conf + .xlsx + movimenti opzionali)
@@ -588,21 +591,31 @@ public class SettingsTabController {
         return block;
     }
 
-    // ==================== 3) PERMESSI (NOTIFICHE & GALLERIA) ====================
+    // ==================== 3) PERMESSI E PRIVACY ====================
 
-    /** Card dedicata ai permessi dell'app: stato live e gestione rapida di Notifiche e Galleria. */
+    /** Card dedicata a permessi di sistema, protezione schermata (FLAG_SECURE) e consenso revocabile Gemini. */
     private LinearLayout buildPermissionsCard() {
         ThemePalette palette = host.getPalette();
+        PrefsManager prefs = host.getPrefs();
         UiKit ui = host.ui();
 
         boolean notifOn = host.areNotificationsEnabled();
-        boolean galleryOn = host.isGalleryPermissionGranted();
+        boolean consentOn = prefs.isPrivacyConsentAccepted();
+        long consentTs = prefs.getPrivacyConsentTimestamp();
+        String consentStatusText;
+        if (!consentOn) {
+            consentStatusText = "Revocato — analisi AI bloccata";
+        } else if (consentTs > 0L) {
+            consentStatusText = "Attivo dal " + new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY).format(new Date(consentTs));
+        } else {
+            consentStatusText = "Attivo";
+        }
 
         LinearLayout card = ui.createCard();
         card.addView(ui.createSectionHeader(
                 R.drawable.ic_shield,
-                "Permessi",
-                "Notifiche e accesso alla galleria",
+                "Permessi e Privacy",
+                "Notifiche, protezione schermata e consenso Google Gemini",
                 palette.primaryContainer,
                 palette.onPrimaryContainer));
 
@@ -624,23 +637,69 @@ public class SettingsTabController {
         nrLp.topMargin = ui.dp(12);
         card.addView(notifRow, nrLp);
 
-        LinearLayout galleryRow = buildPermissionRow(
+        LinearLayout pickerRow = buildPermissionRow(
                 R.drawable.ic_photo_library,
-                "Galleria e Foto",
-                galleryOn ? "Consentito" : "Non consentito",
-                galleryOn,
-                galleryOn ? "Gestisci" : "Consenti",
-                v -> {
-                    if (host.isGalleryPermissionGranted()) {
-                        host.openAppSystemPermissions();
-                    } else {
-                        host.requestGalleryPermission();
-                    }
-                });
+                "Foto e File",
+                "Selettore di sistema (nessun permesso permanente)",
+                true,
+                "Info",
+                v -> ui.toast("Le foto e i file vengono aperti tramite il selettore sicuro di Android: l'app vede solo ciò che scegli."));
         LinearLayout.LayoutParams grLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         grLp.topMargin = ui.dp(8);
-        card.addView(galleryRow, grLp);
+        card.addView(pickerRow, grLp);
+
+        LinearLayout consentRow = buildPermissionRow(
+                R.drawable.ic_ai,
+                "Consenso Google Gemini AI",
+                consentStatusText,
+                consentOn,
+                consentOn ? "Revoca" : "Attiva",
+                v -> {
+                    if (prefs.isPrivacyConsentAccepted()) {
+                        prefs.setPrivacyConsentAccepted(false);
+                        AppLogger.i("PRIVACY", "Consenso Google Gemini revocato dall'utente");
+                        ui.toast("Consenso revocato: nessuna richiesta verrà inviata a Google Gemini.");
+                    } else {
+                        prefs.setPrivacyConsentAccepted(true);
+                        AppLogger.i("PRIVACY", "Consenso Google Gemini riattivato dall'utente");
+                        ui.toast("Consenso Google Gemini attivo.");
+                    }
+                    host.renderActiveTab();
+                });
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        crLp.topMargin = ui.dp(8);
+        card.addView(consentRow, crLp);
+
+        // Protezione schermata (FLAG_SECURE: nasconde anteprima app recenti e impedisce screenshot)
+        LinearLayout secBox = new LinearLayout(host);
+        secBox.setOrientation(LinearLayout.VERTICAL);
+        secBox.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+        secBox.setBackground(ThemePalette.roundedRect(palette.surfaceAlt, 0, 0, ui.dp(16)));
+
+        CheckBox screenSecCb = new CheckBox(host);
+        screenSecCb.setText("Proteggi schermata e app recenti");
+        screenSecCb.setTextColor(palette.textPrimary);
+        screenSecCb.setTextSize(13.5f);
+        screenSecCb.setTypeface(Typeface.DEFAULT_BOLD);
+        screenSecCb.setChecked(prefs.isScreenSecurityEnabled());
+        screenSecCb.setButtonTintList(ColorStateList.valueOf(palette.accent));
+        screenSecCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.setScreenSecurityEnabled(isChecked);
+            host.applyScreenSecurity();
+            AppLogger.i("PRIVACY", "Protezione schermata FLAG_SECURE: " + (isChecked ? "ON" : "OFF"));
+            ui.toast(isChecked ? "Anteprima app recenti e screenshot bloccati" : "Protezione schermata disattivata");
+        });
+        secBox.addView(screenSecCb);
+
+        TextView secSub = ui.sectionSubtitle("Nasconde l'anteprima nelle app recenti e impedisce gli screenshot dell'app.");
+        secBox.addView(secSub);
+
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbLp.topMargin = ui.dp(8);
+        card.addView(secBox, sbLp);
 
         return card;
     }
@@ -806,16 +865,20 @@ public class SettingsTabController {
 
         boolean dbgOn = prefs.isDebugMode();
         boolean syncEnabled = prefs.isSyncFeatureEnabled();
+        String advSubtitle;
+        if (dbgOn) {
+            advSubtitle = syncEnabled
+                    ? "Debug Mode ATTIVA  •  API Key, Sync, Dati, Snapshot e Log"
+                    : "Debug Mode ATTIVA  •  API Key, URL OTA, Dati, Snapshot e Log";
+        } else if (BuildConfig.DEBUG) {
+            advSubtitle = "API Key, URL OTA, Dati, Snapshot, Debug, Log e Cancella tutto";
+        } else {
+            advSubtitle = "API Key, URL OTA, Dati, Snapshot, Log e Cancella tutto";
+        }
         LinearLayout advHead = ui.createSectionHeader(
                 R.drawable.ic_tune,
                 "Impostazioni avanzate",
-                dbgOn
-                        ? (syncEnabled
-                        ? "Debug Mode ATTIVA  •  API Key, Sync, Dati, Snapshot e Log"
-                        : "Debug Mode ATTIVA  •  API Key, URL OTA, Dati, Snapshot e Log")
-                        : (syncEnabled
-                        ? "API Key, Sync, Dati, Snapshot, Debug e Cheats"
-                        : "API Key, URL OTA, Dati, Snapshot, Debug e Cheats"),
+                advSubtitle,
                 dbgOn ? palette.dangerContainer : palette.primaryContainer,
                 dbgOn ? palette.onDangerContainer : palette.onPrimaryContainer);
         headerRow.addView(advHead, new LinearLayout.LayoutParams(
@@ -839,12 +902,17 @@ public class SettingsTabController {
 
         SearchBlock advBlock = new SearchBlock(advCard, "impostazioni avanzate");
 
-        // --- Riquadro 1: Gemini API Key ---
+        // --- Riquadro 1: Gemini API Key (cifrata in Android Keystore, mai mostrata in chiaro) ---
         LinearLayout apiBox = createSubBox(palette.border, 0);
         apiBox.addView(ui.createSubHeader(R.drawable.ic_key, "Gemini API Key",
                 palette.primaryContainer, palette.onPrimaryContainer, palette.textPrimary));
+        String existingApiKey = prefs.getApiKey();
+        String maskedStatus = existingApiKey.isEmpty()
+                ? "Stato: nessuna chiave salvata."
+                : ("Stato: salvata nell'archivio sicuro (" + SecretStore.maskForDisplay(existingApiKey) + ")"
+                        + (prefs.isLastSecretWriteMemoryOnly() ? " — solo in memoria" : ""));
         apiBox.addView(ui.sectionSubtitle(
-                "Salvata solo localmente. Il servizio Google Gemini è gratuito fino ai limiti di quota Google; oltre tali limiti si applicano le tariffe Google."));
+                maskedStatus + "\nIl servizio Google Gemini è gratuito fino ai limiti di quota Google; oltre tali limiti si applicano le tariffe Google."));
 
         TextView apiLink = new TextView(host);
         apiLink.setText("Crea o gestisci la tua API Key su Google AI Studio ↗");
@@ -853,19 +921,16 @@ public class SettingsTabController {
         apiLink.setTextColor(palette.accent);
         apiLink.setPaintFlags(apiLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
         apiLink.setPadding(0, ui.dp(6), 0, ui.dp(4));
-        apiLink.setOnClickListener(v -> {
-            try {
-                host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MainActivity.AI_STUDIO_KEYS_URL)));
-            } catch (Exception e) {
-                ui.toast("Nessun browser trovato per aprire il link.");
-            }
-        });
+        apiLink.setOnClickListener(v -> ui.openExternalHttpsLink(MainActivity.AI_STUDIO_KEYS_URL));
         apiBox.addView(apiLink);
 
-        final EditText apiInput = ui.createStyledEditText("Incolla la tua API Key Gemini...");
+        final EditText apiInput = ui.createStyledEditText(existingApiKey.isEmpty()
+                ? "Incolla la tua API Key Gemini..."
+                : "Incolla una nuova API Key per sostituirla...");
         apiInput.setBackground(ThemePalette.roundedRect(palette.surface, palette.border, ui.dp(1), ui.dp(10)));
-        apiInput.setText(prefs.getApiKey());
-        apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        apiInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         LinearLayout.LayoutParams inpLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         inpLp.topMargin = ui.dp(8);
@@ -877,33 +942,41 @@ public class SettingsTabController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         abrLp.topMargin = ui.dp(10);
 
-        final boolean[] apiVisible = {false};
-        Button toggleApiBtn = ui.createSecondaryButton("Mostra");
-        toggleApiBtn.setOnClickListener(v -> {
-            apiVisible[0] = !apiVisible[0];
-            apiInput.setInputType(apiVisible[0]
-                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-                    : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
-            apiInput.setSelection(apiInput.getText().length());
-            toggleApiBtn.setText(apiVisible[0] ? "Nascondi" : "Mostra");
+        Button clearKeyBtn = ui.createSecondaryButton("Rimuovi chiave");
+        clearKeyBtn.setTextColor(existingApiKey.isEmpty() ? palette.textSecondary : palette.danger);
+        clearKeyBtn.setEnabled(!existingApiKey.isEmpty());
+        clearKeyBtn.setAlpha(existingApiKey.isEmpty() ? 0.5f : 1f);
+        clearKeyBtn.setOnClickListener(v -> {
+            prefs.setApiKeySecure("");
+            AppLogger.i("SETTINGS", "Gemini API Key rimossa dall'archivio sicuro");
+            ui.toast("API Key rimossa");
+            host.renderActiveTab();
         });
 
         Button saveKeyBtn = ui.createPrimaryButton("Salva API Key");
         saveKeyBtn.setOnClickListener(v -> {
-            prefs.setApiKey(apiInput.getText().toString());
-            AppLogger.ok("SETTINGS", "Gemini API Key aggiornata");
-            if (prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated() && prefs.isSyncGeminiApiKeyEnabled()) {
-                host.getSyncController().pushProfileAsync();
-                ui.toast("API Key salvata e sincronizzata su Diamond Sync System");
-            } else {
-                ui.toast("API Key salvata localmente");
+            String entered = apiInput.getText().toString().trim();
+            if (entered.isEmpty()) {
+                ui.toast("Inserisci una chiave valida (o premi Rimuovi chiave per cancellarla).");
+                return;
             }
+            boolean savedEncrypted = prefs.setApiKeySecure(entered);
+            AppLogger.ok("SETTINGS", "Gemini API Key aggiornata");
+            if (!savedEncrypted) {
+                ui.toast("Archivio sicuro non disponibile: chiave tenuta solo in memoria per questa sessione.");
+            } else if (prefs.isSyncFeatureEnabled() && prefs.isDiamdSyncAuthenticated() && prefs.isSyncGeminiApiKeyEnabled()) {
+                host.getSyncController().pushProfileAsync();
+                ui.toast("API Key salvata e sincronizzata");
+            } else {
+                ui.toast("API Key cifrata e salvata nel Keystore");
+            }
+            host.renderActiveTab();
         });
 
-        ui.addTwoButtons(apiBtnRow, toggleApiBtn, saveKeyBtn);
+        ui.addTwoButtons(apiBtnRow, clearKeyBtn, saveKeyBtn);
         apiBox.addView(apiBtnRow, abrLp);
         body.addView(apiBox);
-        advBlock.children.add(new SearchBlock(apiBox, "api key gemini google ai studio chiave"));
+        advBlock.children.add(new SearchBlock(apiBox, "api key gemini google ai studio chiave keystore"));
 
         // --- Riquadro 2: Sincronizzazione remota (nascosto graficamente finché disattivata) ---
         if (prefs.isSyncFeatureEnabled()) {
@@ -950,7 +1023,11 @@ public class SettingsTabController {
         saveUrlBtn.setOnClickListener(v -> {
             String cleanUrl = updateUrlInput.getText().toString()
                     .replace("\n", "").replace("\r", "").trim();
-            prefs.setUpdateUrl(cleanUrl);
+            if (!prefs.setUpdateUrl(cleanUrl)) {
+                updateUrlInput.setText(prefs.getUpdateUrl());
+                ui.toast("URL non consentito: usa solo link HTTPS ufficiali GitHub della repository NamaStefano.");
+                return;
+            }
             updateUrlInput.setText(prefs.getUpdateUrl());
             AppLogger.ok("SETTINGS", "URL aggiornamenti salvato");
             ui.toast("URL aggiornamenti salvato");
@@ -978,7 +1055,7 @@ public class SettingsTabController {
         Button importConfBtn = ui.createSecondaryButton("Importa .conf");
         importConfBtn.setOnClickListener(v -> launchImportConfPicker());
         Button exportConfBtn = ui.createPrimaryButton("Esporta .conf");
-        exportConfBtn.setOnClickListener(v -> launchExportConfPicker());
+        exportConfBtn.setOnClickListener(v -> showExportConfDialog());
 
         ui.addTwoButtons(confBtnRow, importConfBtn, exportConfBtn);
         confBox.addView(confBtnRow, cbrLp);
@@ -1041,35 +1118,37 @@ public class SettingsTabController {
         body.addView(snapBox);
         advBlock.children.add(new SearchBlock(snapBox, "snapshot recupero storico ripristina backup"));
 
-        // --- Riquadro 6: Modalità Debug ---
-        LinearLayout debugBox = createSubBox(prefs.isDebugMode() ? palette.danger : palette.border, 12);
-        debugBox.addView(ui.createSubHeader(R.drawable.ic_debug, "Debug",
-                prefs.isDebugMode() ? palette.dangerContainer : palette.secondaryContainer,
-                prefs.isDebugMode() ? palette.onDangerContainer : palette.onSecondaryContainer,
-                prefs.isDebugMode() ? palette.danger : palette.textPrimary));
+        // --- Riquadro 6: Modalità Debug (escluso dalle build Release tramite BuildConfig.DEBUG) ---
+        if (BuildConfig.DEBUG) {
+            LinearLayout debugBox = createSubBox(prefs.isDebugMode() ? palette.danger : palette.border, 12);
+            debugBox.addView(ui.createSubHeader(R.drawable.ic_debug, "Debug",
+                    prefs.isDebugMode() ? palette.dangerContainer : palette.secondaryContainer,
+                    prefs.isDebugMode() ? palette.onDangerContainer : palette.onSecondaryContainer,
+                    prefs.isDebugMode() ? palette.danger : palette.textPrimary));
 
-        CheckBox debugCb = new CheckBox(host);
-        debugCb.setText("Modalità Debug");
-        debugCb.setTextColor(palette.textPrimary);
-        debugCb.setTextSize(13);
-        debugCb.setTypeface(Typeface.DEFAULT_BOLD);
-        debugCb.setChecked(prefs.isDebugMode());
-        debugCb.setButtonTintList(ColorStateList.valueOf(palette.danger));
-        debugCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            prefs.setDebugMode(isChecked);
-            AppLogger.i("DEBUG", "Modalità Debug " + (isChecked ? "ATTIVATA" : "DISATTIVATA"));
-            ui.toast(isChecked ? "Modalità Debug attivata" : "Modalità Debug disattivata");
-            host.onDebugModeChanged(isChecked);
-        });
-        LinearLayout.LayoutParams debugCbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        debugCbLp.topMargin = ui.dp(6);
-        debugBox.addView(debugCb, debugCbLp);
+            CheckBox debugCb = new CheckBox(host);
+            debugCb.setText("Modalità Debug");
+            debugCb.setTextColor(palette.textPrimary);
+            debugCb.setTextSize(13);
+            debugCb.setTypeface(Typeface.DEFAULT_BOLD);
+            debugCb.setChecked(prefs.isDebugMode());
+            debugCb.setButtonTintList(ColorStateList.valueOf(palette.danger));
+            debugCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                prefs.setDebugMode(isChecked);
+                AppLogger.i("DEBUG", "Modalità Debug " + (isChecked ? "ATTIVATA" : "DISATTIVATA"));
+                ui.toast(isChecked ? "Modalità Debug attivata" : "Modalità Debug disattivata");
+                host.onDebugModeChanged(isChecked);
+            });
+            LinearLayout.LayoutParams debugCbLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            debugCbLp.topMargin = ui.dp(6);
+            debugBox.addView(debugCb, debugCbLp);
 
-        debugBox.addView(ui.sectionSubtitle(
-                "Mostra il nastro rosso DEBUG in alto a destra e sblocca scheda Debug, PDF AI e Unit Test (3 tocchi sul titolo)."));
-        body.addView(debugBox);
-        advBlock.children.add(new SearchBlock(debugBox, "debug modalita banner unit test"));
+            debugBox.addView(ui.sectionSubtitle(
+                    "Mostra il nastro rosso DEBUG in alto a destra e sblocca scheda Debug, PDF AI e Unit Test (3 tocchi sul titolo)."));
+            body.addView(debugBox);
+            advBlock.children.add(new SearchBlock(debugBox, "debug modalita banner unit test"));
+        }
 
         // --- Riquadro 7: File di log ---
         LinearLayout logBox = createSubBox(palette.border, 12);
@@ -1097,7 +1176,7 @@ public class SettingsTabController {
 
         String logSize = String.format(Locale.ITALY, "%.1f KB", AppLogger.getLogSizeBytes() / 1024.0);
         logBox.addView(ui.sectionSubtitle(
-                "Dimensione log: " + logSize + "\nPercorso: " + AppLogger.getLogFilePath()));
+                "Dimensione log (archivio interno privato, segreti oscurati): " + logSize));
 
         LinearLayout logBtnRow = new LinearLayout(host);
         logBtnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1130,10 +1209,29 @@ public class SettingsTabController {
         body.addView(logBox);
         advBlock.children.add(new SearchBlock(logBox, "log file registro errori esporta svuota"));
 
-        // --- Riquadro 8: Cheats (sotto-sezione a scomparsa) ---
-        SearchBlock cheatsBlock = buildCheatsDropdownBlock();
-        body.addView(cheatsBlock.view);
-        advBlock.children.add(cheatsBlock);
+        // --- Riquadro 8: Cheats (solo build Debug) ---
+        if (BuildConfig.DEBUG) {
+            SearchBlock cheatsBlock = buildCheatsDropdownBlock();
+            body.addView(cheatsBlock.view);
+            advBlock.children.add(cheatsBlock);
+        }
+
+        // --- Riquadro 9: Cancella tutti i dati (reset completo con doppia conferma) ---
+        LinearLayout wipeBox = createSubBox(palette.danger, 12);
+        wipeBox.addView(ui.createSubHeader(R.drawable.ic_shield, "Cancella tutto",
+                palette.dangerContainer, palette.onDangerContainer, palette.danger));
+        wipeBox.addView(ui.sectionSubtitle(
+                "Elimina definitivamente inventario, movimenti, snapshot, profilo, API Key dal Keystore, cache e log locali. I file già esportati sul dispositivo non vengono toccati."));
+
+        Button wipeAllBtn = ui.createSecondaryButton("Cancella tutti i dati dell'app");
+        wipeAllBtn.setTextColor(palette.danger);
+        LinearLayout.LayoutParams waLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        waLp.topMargin = ui.dp(10);
+        wipeAllBtn.setOnClickListener(v -> showWipeAllFirstConfirmDialog());
+        wipeBox.addView(wipeAllBtn, waLp);
+        body.addView(wipeBox);
+        advBlock.children.add(new SearchBlock(wipeBox, "cancella tutto elimina reset fabbrica azzera dati segreti"));
 
         advCard.addView(body);
 
@@ -1307,14 +1405,14 @@ public class SettingsTabController {
         emailEt.setText(prefs.getDiamdSyncEmail());
 
         final EditText passEt = ui.addLabeledField(box, "Password", "••••••••");
-        passEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         passEt.setText(prefs.getDiamdSyncPassword());
 
         final LinearLayout confirmPassWrap = new LinearLayout(host);
         confirmPassWrap.setOrientation(LinearLayout.VERTICAL);
         confirmPassWrap.setVisibility(View.GONE);
         final EditText confirmPassEt = ui.addLabeledField(confirmPassWrap, "Conferma password", "Ripeti la password");
-        confirmPassEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        confirmPassEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         box.addView(confirmPassWrap);
 
         LinearLayout helperRow = new LinearLayout(host);
@@ -1335,8 +1433,8 @@ public class SettingsTabController {
         togglePass.setOnClickListener(v -> {
             passVisible[0] = !passVisible[0];
             int t = passVisible[0]
-                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-                    : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+                    : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             passEt.setInputType(t);
             confirmPassEt.setInputType(t);
             passEt.setSelection(passEt.getText().length());
@@ -1677,10 +1775,10 @@ public class SettingsTabController {
                 + " (build " + AppUpdater.getInstalledVersionCode(host) + ")\n"
                 + "Creato da: Shining.126 - Luis Stefano Pislaru\n"
                 + "Licenza: Apache License 2.0\n\n"
-                + "Privacy & Gemini AI:\n"
-                + "L'app salva inventario, preferenze e credenziali esclusivamente sul dispositivo. "
-                + "Le analisi AI inviano foto/documenti a Google Gemini utilizzando la tua API Key personale: "
-                + "il servizio è gratuito entro i limiti Google, superati i quali si applica il tariffario stabilito da Google.";
+                + "Privacy, Sicurezza & Gemini AI:\n"
+                + "• La tua Gemini API Key è cifrata con AES-256-GCM nell'Android Keystore.\n"
+                + "• Inventario, movimenti, snapshot e preferenze restano nella cartella privata del dispositivo (non cifrata dall'app ed esclusa dai backup cloud/trasferimenti automatici Android).\n"
+                + "• Le analisi AI inviano le foto/documenti scelti direttamente alle API HTTPS di Google Gemini tramite la tua chiave personale: il servizio è gratuito entro i limiti Google, superati i quali si applica il tariffario Google.";
 
         TextView msg = new TextView(host);
         msg.setText(infoText);
@@ -1853,6 +1951,109 @@ public class SettingsTabController {
         host.startActivityForResult(intent, MainActivity.REQ_IMPORT_FILE);
     }
 
+    /** Chiede se includere la Gemini API Key (opzionale, disattivata di default) prima di esportare .conf. */
+    private void showExportConfDialog() {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        LinearLayout box = ui.createDialogContainer("Esporta configurazione (.conf)");
+        TextView info = new TextView(host);
+        info.setText("Per sicurezza la Gemini API Key non viene inclusa nel file .conf a meno che tu non la selezioni esplicitamente qui sotto.");
+        info.setTextColor(palette.textSecondary);
+        info.setTextSize(13.5f);
+        info.setLineSpacing(ui.dp(2), 1f);
+        box.addView(info);
+
+        CheckBox includeKeyCb = new CheckBox(host);
+        includeKeyCb.setText("Includi Gemini API Key (salvata in chiaro nel file .conf)");
+        includeKeyCb.setTextColor(palette.textPrimary);
+        includeKeyCb.setTextSize(13);
+        includeKeyCb.setChecked(false);
+        includeKeyCb.setButtonTintList(ColorStateList.valueOf(palette.danger));
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.topMargin = ui.dp(12);
+        box.addView(includeKeyCb, cbLp);
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        Button cancelBtn = ui.createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+        Button exportBtn = ui.createPrimaryButton("Esporta .conf");
+        exportBtn.setOnClickListener(v -> {
+            pendingExportConfIncludeSecrets = includeKeyCb.isChecked();
+            dialog.dismiss();
+            launchExportConfPicker();
+        });
+        ui.addTwoButtons(btnRow, cancelBtn, exportBtn);
+        box.addView(btnRow);
+    }
+
+    /** Prima conferma di "Cancella tutto": elenca cosa viene eliminato e cosa resta intatto. */
+    private void showWipeAllFirstConfirmDialog() {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        LinearLayout box = ui.createDialogContainer("Cancella tutti i dati (1/2)");
+        TextView msg = new TextView(host);
+        msg.setText("Questa operazione eliminerà in modo irreversibile:\n"
+                + "• inventario, movimenti e tutti gli snapshot;\n"
+                + "• profilo, preferenze e Gemini API Key dall'Android Keystore;\n"
+                + "• foto profilo locale, cache fotocamera e file di log.\n\n"
+                + "Non verranno toccati i file che hai già esportato (.zip, .xlsx, .csv, .conf, .log) nelle cartelle del dispositivo.");
+        msg.setTextColor(palette.textSecondary);
+        msg.setTextSize(13.5f);
+        msg.setLineSpacing(ui.dp(2), 1f);
+        box.addView(msg);
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        Button cancelBtn = ui.createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+
+        Button nextBtn = ui.createPrimaryButton("Continua");
+        nextBtn.setBackground(ThemePalette.roundedRect(palette.danger, 0, 0, ui.dp(10)));
+        nextBtn.setTextColor(Color.WHITE);
+        nextBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            showWipeAllSecondConfirmDialog();
+        });
+        ui.addTwoButtons(btnRow, cancelBtn, nextBtn);
+        box.addView(btnRow);
+    }
+
+    /** Seconda conferma finale di "Cancella tutto". */
+    private void showWipeAllSecondConfirmDialog() {
+        ThemePalette palette = host.getPalette();
+        UiKit ui = host.ui();
+
+        LinearLayout box = ui.createDialogContainer("Conferma finale (2/2)");
+        TextView msg = new TextView(host);
+        msg.setText("Sei sicuro di voler cancellare definitivamente tutti i dati e riportare l'app al primo avvio?");
+        msg.setTextColor(palette.textPrimary);
+        msg.setTextSize(14);
+        msg.setLineSpacing(ui.dp(2), 1f);
+        box.addView(msg);
+
+        AlertDialog dialog = ui.showThemedDialog(box, true);
+
+        LinearLayout btnRow = ui.createDialogButtonRow();
+        Button cancelBtn = ui.createSecondaryButton("Annulla");
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+
+        Button wipeBtn = ui.createPrimaryButton("Cancella tutto");
+        wipeBtn.setBackground(ThemePalette.roundedRect(palette.danger, 0, 0, ui.dp(10)));
+        wipeBtn.setTextColor(Color.WHITE);
+        wipeBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            host.performFullDataWipe();
+        });
+        ui.addTwoButtons(btnRow, cancelBtn, wipeBtn);
+        box.addView(btnRow);
+    }
+
     private void launchExportConfPicker() {
         String date = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -1913,7 +2114,8 @@ public class SettingsTabController {
 
     /** Salva su file {@code .conf} in background tutte le preferenze esportate da {@link PrefsManager}. */
     public void handleExportConf(Uri uri) {
-        final String confText = host.getPrefs().exportConfString();
+        final String confText = host.getPrefs().exportConfString(pendingExportConfIncludeSecrets);
+        pendingExportConfIncludeSecrets = false;
         host.getExecutor().execute(() -> {
             try (OutputStream os = host.getContentResolver().openOutputStream(uri)) {
                 if (os == null) throw new Exception("Impossibile creare il file .conf");
@@ -2023,14 +2225,26 @@ public class SettingsTabController {
         info.setLineSpacing(ui.dp(2), 1f);
         box.addView(info);
 
+        CheckBox includeKeyCb = new CheckBox(host);
+        includeKeyCb.setText("Includi anche la Gemini API Key (in chiaro dentro config.conf)");
+        includeKeyCb.setTextColor(palette.textPrimary);
+        includeKeyCb.setTextSize(12.5f);
+        includeKeyCb.setChecked(false);
+        includeKeyCb.setButtonTintList(ColorStateList.valueOf(palette.danger));
+        LinearLayout.LayoutParams ikLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ikLp.topMargin = ui.dp(10);
+        box.addView(includeKeyCb, ikLp);
+
         AlertDialog dialog = ui.showThemedDialog(box, true);
 
         Button withMovBtn = ui.createPrimaryButton("Sì, includi movimenti (" + movCount + ")");
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp1.topMargin = ui.dp(16);
+        lp1.topMargin = ui.dp(14);
         withMovBtn.setOnClickListener(v -> {
             pendingExportZipIncludeMovements = true;
+            pendingExportZipIncludeSecrets = includeKeyCb.isChecked();
             dialog.dismiss();
             launchExportBackupZipPicker();
         });
@@ -2042,6 +2256,7 @@ public class SettingsTabController {
         lp2.topMargin = ui.dp(10);
         withoutMovBtn.setOnClickListener(v -> {
             pendingExportZipIncludeMovements = false;
+            pendingExportZipIncludeSecrets = includeKeyCb.isChecked();
             dialog.dismiss();
             launchExportBackupZipPicker();
         });
@@ -2079,11 +2294,13 @@ public class SettingsTabController {
     /** Esporta in background il pacchetto completo .zip contenente config.conf, stock.xlsx e (opzionale) movements.json. */
     public void handleExportBackupZip(Uri uri) {
         final boolean includeMovements = pendingExportZipIncludeMovements;
+        final boolean includeSecrets = pendingExportZipIncludeSecrets;
+        pendingExportZipIncludeSecrets = false;
         host.getExecutor().execute(() -> {
             try (OutputStream os = host.getContentResolver().openOutputStream(uri)) {
                 if (os == null) throw new Exception("Impossibile scrivere il file .zip");
                 BackupZipHelper.ExportResult res = BackupZipHelper.exportBackupZip(
-                        os, host.getPrefs(), host.getDb(), includeMovements);
+                        os, host.getPrefs(), host.getDb(), includeMovements, includeSecrets);
                 String summary = res.includedMovements
                         ? ("Backup .zip esportato (" + res.stockItemsExported + " articoli, "
                                 + res.movementsExported + " movimenti + impostazioni)")

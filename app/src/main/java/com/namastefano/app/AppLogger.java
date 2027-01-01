@@ -15,15 +15,15 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Sistema di logging centralizzato dell'applicazione.
  * <p>
- * Scrive contemporaneamente su Logcat e su un file di testo persistente sul dispositivo
- * ({@code logs/diamond_stock.log}) con rotazione automatica al raggiungimento di 512 KB.
- * Installa inoltre un {@link Thread.UncaughtExceptionHandler} globale per registrare eventuali crash
- * e mantiene in memoria il dump grezzo dell'ultima chiamata Gemini e dell'ultimo controllo OTA
- * per il pannello diagnostico Debug.
+ * Scrive su un file di testo persistente nella directory interna privata dell'app
+ * ({@code files/logs/diamond_stock.log}) con rotazione automatica a 512 KB, filtro automatico di
+ * redazione segreti/PII e sanitizzazione anti log-injection (rimozione di CR/LF nei messaggi).
+ * Su Logcat emette messaggi solo nelle build di sviluppo ({@link BuildConfig#DEBUG}).
  */
 public class AppLogger {
 
@@ -33,29 +33,34 @@ public class AppLogger {
     private static final String OLD_LOG_FILE_NAME = "diamond_stock_prev.log";
     private static final long MAX_LOG_BYTES = 512 * 1024; // 512 KB max per file prima della rotazione
 
+    // Pattern di redazione per i segreti e i dati personali di tutti i servizi usati dall'app
+    private static final Pattern PAT_GEMINI_KEY = Pattern.compile("AIza[0-9A-Za-z_\\-]{16,}");
+    private static final Pattern PAT_BEARER = Pattern.compile("(?i)Bearer\\s+[A-Za-z0-9._\\-+/=]{8,}");
+    private static final Pattern PAT_KV_SECRET = Pattern.compile(
+            "(?i)(x-goog-api-key|gemini_api_key|api[_-]?key|password|diamdsync_token|access_token|refresh_token|authorization|secret)(\\s*[:=]\\s*\"?)([^\"\\s,;}\\]]+)(\"?)");
+    private static final Pattern PAT_QUERY_KEY = Pattern.compile("(?i)([?&](?:key|token|api_key|password)=)([^&\\s]+)");
+    private static final Pattern PAT_EMAIL = Pattern.compile("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}");
+
     private static final Object LOCK = new Object();
     private static volatile boolean enabled = true;
     private static volatile File logFile = null;
     private static volatile boolean crashHandlerInstalled = false;
 
-    // Buffer in memoria per l'ispettore dati grezzi nella scheda Debug
+    // Buffer in memoria per l'ispettore dati grezzi nella scheda Debug (solo build di sviluppo)
     private static String lastGeminiDump = "Nessuna chiamata Gemini effettuata in questa sessione.";
     private static String lastUpdateDump = "Nessun controllo OTA effettuato in questa sessione.";
-    private static String lastSyncDump = "Nessuna chiamata Diamond Sync System effettuata in questa sessione.";
+    private static String lastSyncDump = "Nessuna chiamata sincronizzazione effettuata in questa sessione.";
 
     /**
-     * Inizializza la directory di log (preferendo lo storage esterno privato dell'app)
-     * e registra una sola volta l'intercettore globale dei crash non gestiti.
+     * Inizializza la directory di log esclusivamente nella memoria interna privata dell'app
+     * ({@code getFilesDir()/logs}) e registra una sola volta l'intercettore globale dei crash.
      */
     public static void init(Context context, boolean loggingEnabled) {
         synchronized (LOCK) {
             enabled = loggingEnabled;
             if (context == null) return;
 
-            File dir = context.getExternalFilesDir(LOG_DIR_NAME);
-            if (dir == null) {
-                dir = new File(context.getFilesDir(), LOG_DIR_NAME);
-            }
+            File dir = new File(context.getApplicationContext().getFilesDir(), LOG_DIR_NAME);
             if (!dir.exists()) {
                 dir.mkdirs();
             }
@@ -73,6 +78,33 @@ public class AppLogger {
                 });
             }
         }
+    }
+
+    /**
+     * Oscura tutti i formati di segreti e indirizzi e-mail conosciuti preservando eventuali newline
+     * (usato per dump multi-riga e stack trace).
+     */
+    public static String redactSecrets(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String out = PAT_GEMINI_KEY.matcher(raw).replaceAll("[REDACTED_API_KEY]");
+        out = PAT_BEARER.matcher(out).replaceAll("Bearer [REDACTED]");
+        out = PAT_KV_SECRET.matcher(out).replaceAll("$1$2[REDACTED]$4");
+        out = PAT_QUERY_KEY.matcher(out).replaceAll("$1[REDACTED]");
+        out = PAT_EMAIL.matcher(out).replaceAll("[REDACTED_EMAIL]");
+        return out;
+    }
+
+    /**
+     * Sanitizza un messaggio di singola riga di log: oscura i segreti e sostituisce CR/LF/NUL
+     * con spazi per impedire log injection / spoofing di righe.
+     */
+    public static String sanitizeLogLine(String raw) {
+        String redacted = redactSecrets(raw);
+        return redacted
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .replace('\0', ' ')
+                .trim();
     }
 
     public static void setEnabled(boolean loggingEnabled) {
@@ -103,15 +135,16 @@ public class AppLogger {
         write("ERROR", tag, message, t);
     }
 
-    /** Salva in memoria metadati e corpo grezzo dell'ultima risposta HTTP di Gemini. */
+    /** Salva in memoria metadati e corpo redatto dell'ultima risposta HTTP di Gemini (solo Debug). */
     public static void setLastGeminiDump(String meta, String rawBody) {
+        if (!BuildConfig.DEBUG) return;
         synchronized (LOCK) {
             String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             StringBuilder sb = new StringBuilder();
             sb.append("Timestamp: ").append(ts).append("\n");
-            if (meta != null && !meta.isEmpty()) sb.append(meta).append("\n");
+            if (meta != null && !meta.isEmpty()) sb.append(redactSecrets(meta)).append("\n");
             if (rawBody != null && !rawBody.isEmpty()) {
-                sb.append("\n--- RISPOSTA GREZZA ---\n").append(rawBody);
+                sb.append("\n--- RISPOSTA GREZZA (REDATTA) ---\n").append(redactSecrets(rawBody));
             }
             lastGeminiDump = sb.toString();
         }
@@ -123,15 +156,16 @@ public class AppLogger {
         }
     }
 
-    /** Salva in memoria metadati e JSON grezzo dell'ultimo controllo aggiornamenti OTA. */
+    /** Salva in memoria metadati e JSON redatto dell'ultimo controllo aggiornamenti OTA (solo Debug). */
     public static void setLastUpdateDump(String meta, String rawBody) {
+        if (!BuildConfig.DEBUG) return;
         synchronized (LOCK) {
             String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             StringBuilder sb = new StringBuilder();
             sb.append("Timestamp: ").append(ts).append("\n");
-            if (meta != null && !meta.isEmpty()) sb.append(meta).append("\n");
+            if (meta != null && !meta.isEmpty()) sb.append(redactSecrets(meta)).append("\n");
             if (rawBody != null && !rawBody.isEmpty()) {
-                sb.append("\n--- JSON GREZZO ---\n").append(rawBody);
+                sb.append("\n--- JSON GREZZO (REDATTO) ---\n").append(redactSecrets(rawBody));
             }
             lastUpdateDump = sb.toString();
         }
@@ -143,15 +177,16 @@ public class AppLogger {
         }
     }
 
-    /** Salva in memoria metadati e risposta JSON grezza dell'ultima chiamata DiamondSync. */
+    /** Salva in memoria metadati e risposta redatta dell'ultima chiamata sync (solo Debug). */
     public static void setLastSyncDump(String meta, String rawBody) {
+        if (!BuildConfig.DEBUG) return;
         synchronized (LOCK) {
             String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             StringBuilder sb = new StringBuilder();
             sb.append("Timestamp: ").append(ts).append("\n");
-            if (meta != null && !meta.isEmpty()) sb.append(meta).append("\n");
+            if (meta != null && !meta.isEmpty()) sb.append(redactSecrets(meta)).append("\n");
             if (rawBody != null && !rawBody.isEmpty()) {
-                sb.append("\n--- RISPOSTA GREZZA ---\n").append(rawBody);
+                sb.append("\n--- RISPOSTA GREZZA (REDATTA) ---\n").append(redactSecrets(rawBody));
             }
             lastSyncDump = sb.toString();
         }
@@ -163,29 +198,29 @@ public class AppLogger {
         }
     }
 
-    /** Registra nel log l'intestazione di avvio sessione con versione app e dettagli dispositivo. */
+    /** Registra nel log l'intestazione di avvio sessione con versione app e dettagli piattaforma. */
     public static void logSessionStart(Context context) {
         String ver = AppUpdater.getInstalledVersionName(context)
                 + " (build " + AppUpdater.getInstalledVersionCode(context) + ")";
-        String device = Build.MANUFACTURER + " " + Build.MODEL
-                + " | Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")";
-        i("APP", "Avvio app v" + ver + " — " + device);
+        String platform = "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")";
+        i("APP", "Avvio app v" + ver + " — " + platform);
     }
 
     /**
-     * Metodo interno thread-safe che inoltra il messaggio su Logcat e, se il logging su file è attivo,
-     * lo accoda a {@code diamond_stock.log} eseguendo la rotazione quando supera {@link #MAX_LOG_BYTES}.
+     * Scrive un evento redatto e sanitizzato sul file privato di log (e su Logcat solo in build Debug).
      */
     private static void write(String level, String tag, String message, Throwable t) {
-        String safeTag = (tag != null && !tag.isEmpty()) ? tag : "APP";
-        String safeMsg = message != null ? message : "";
+        String safeTag = (tag != null && !tag.isEmpty()) ? sanitizeLogLine(tag) : "APP";
+        String safeMsg = sanitizeLogLine(message);
 
-        if ("ERROR".equals(level)) {
-            Log.e(LOG_TAG + "/" + safeTag, safeMsg, t);
-        } else if ("WARN".equals(level)) {
-            Log.w(LOG_TAG + "/" + safeTag, safeMsg);
-        } else {
-            Log.i(LOG_TAG + "/" + safeTag, safeMsg);
+        if (BuildConfig.DEBUG) {
+            if ("ERROR".equals(level)) {
+                Log.e(LOG_TAG + "/" + safeTag, safeMsg, t);
+            } else if ("WARN".equals(level)) {
+                Log.w(LOG_TAG + "/" + safeTag, safeMsg);
+            } else {
+                Log.i(LOG_TAG + "/" + safeTag, safeMsg);
+            }
         }
 
         if (!enabled || logFile == null) return;
@@ -198,7 +233,7 @@ public class AppLogger {
         if (t != null) {
             StringWriter sw = new StringWriter();
             t.printStackTrace(new PrintWriter(sw));
-            entry.append(sw).append("\n");
+            entry.append(redactSecrets(sw.toString())).append("\n");
         }
 
         synchronized (LOCK) {
@@ -222,6 +257,7 @@ public class AppLogger {
                     fos.flush();
                 }
             } catch (Throwable ignored) {
+                // Un errore di I/O sul file di log non deve mai bloccare o far crashare l'app
             }
         }
     }
@@ -266,9 +302,12 @@ public class AppLogger {
         return logFile != null ? logFile.getAbsolutePath() : "Non inizializzato";
     }
 
-    /** Cancella sia il file di log attivo sia quello ruotato precedente. */
+    /** Cancella sia il file di log attivo sia quello ruotato precedente e azzera i dump in memoria. */
     public static void clearLogs() {
         synchronized (LOCK) {
+            lastGeminiDump = "Nessuna chiamata Gemini effettuata in questa sessione.";
+            lastUpdateDump = "Nessun controllo OTA effettuato in questa sessione.";
+            lastSyncDump = "Nessuna chiamata sincronizzazione effettuata in questa sessione.";
             if (logFile == null) return;
             try {
                 if (logFile.exists()) {
@@ -282,6 +321,7 @@ public class AppLogger {
                     }
                 }
             } catch (Throwable ignored) {
+                // La pulizia del file di log è best-effort
             }
         }
     }

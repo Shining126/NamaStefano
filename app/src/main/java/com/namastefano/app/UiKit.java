@@ -2,11 +2,16 @@ package com.namastefano.app;
 
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -55,10 +60,56 @@ public class UiKit {
 
     /** Copia un testo negli appunti di sistema e notifica l'utente con un Toast. */
     public void copyToClipboard(String label, String text) {
+        copyToClipboard(label, text, false);
+    }
+
+    /**
+     * Copia un testo negli appunti di sistema; se {@code sensitive} è {@code true}, contrassegna
+     * il contenuto come sensibile su Android 13+ ({@code EXTRA_IS_SENSITIVE}) per nasconderlo
+     * dall'anteprima visiva degli appunti.
+     */
+    public void copyToClipboard(String label, String text, boolean sensitive) {
         ClipboardManager cm = (ClipboardManager) host.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText(label, text != null ? text : ""));
+            ClipData clip = ClipData.newPlainText(label, text != null ? text : "");
+            if (sensitive && Build.VERSION.SDK_INT >= 33) {
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+            }
+            cm.setPrimaryClip(clip);
             toast("Copiato negli appunti");
+        }
+    }
+
+    /**
+     * Punto unico per verificare un link esterno: accetta esclusivamente {@code https://} con un host
+     * valido e rifiuta qualsiasi altro schema ({@code http:}, {@code file:}, {@code intent:}, {@code javascript:}).
+     */
+    public static boolean isSafeExternalHttpsUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        try {
+            java.net.URI uri = new java.net.URI(rawUrl.trim());
+            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(java.util.Locale.ROOT) : "";
+            String host = uri.getHost();
+            return "https".equals(scheme)
+                    && host != null && !host.trim().isEmpty()
+                    && (uri.getRawUserInfo() == null || uri.getRawUserInfo().isEmpty());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Punto unico per aprire link esterni nel browser: accetta solo URL HTTPS validi. */
+    public void openExternalHttpsLink(String rawUrl) {
+        if (!isSafeExternalHttpsUrl(rawUrl)) {
+            toast("Link non valido o non sicuro.");
+            return;
+        }
+        try {
+            host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl.trim())));
+        } catch (Exception e) {
+            toast("Nessun browser trovato per aprire il link.");
         }
     }
 

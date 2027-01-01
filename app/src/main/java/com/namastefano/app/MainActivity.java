@@ -25,6 +25,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
@@ -74,7 +75,6 @@ public class MainActivity extends Activity {
     static final int REQ_WIZARD_NOTIFICATIONS = 1014;
     static final int REQ_STARTUP_NOTIFICATIONS = 1015;
     static final int REQ_SETTINGS_NOTIFICATIONS = 1016;
-    static final int REQ_SETTINGS_GALLERY = 1017;
 
     static final String AI_STUDIO_KEYS_URL = "https://aistudio.google.com/api-keys";
 
@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
             prefs = new PrefsManager(this);
             AppLogger.init(this, prefs.isLoggingEnabled());
             AppLogger.logSessionStart(this);
+            applyScreenSecurity();
 
             if (!prefs.isDebugMode() && (activeTab == TAB_DEBUG || activeTab == TAB_UNIT_TESTS)) {
                 activeTab = TAB_STOCK;
@@ -158,8 +159,10 @@ public class MainActivity extends Activity {
             syncController = new DiamondSyncController(this);
             settingsController = new SettingsTabController(this);
             settingsController.setPendingExportZipIncludeMovements(restoredExportZipMovements);
-            debugController = new DebugTabController(this);
-            unitTestController = new UnitTestTabController(this);
+            if (BuildConfig.DEBUG) {
+                debugController = new DebugTabController(this);
+                unitTestController = new UnitTestTabController(this);
+            }
 
             if (getIntent() != null && getIntent().getBooleanExtra(GeminiAnalysisService.EXTRA_OPEN_AI_RESULT, false)) {
                 activeTab = TAB_AI;
@@ -262,19 +265,39 @@ public class MainActivity extends Activity {
             if (activeTab == TAB_SETTINGS && rootLayout != null) {
                 renderActiveTab();
             }
-        } else if (requestCode == REQ_SETTINGS_GALLERY) {
-            if (granted) {
-                uiKit.toast("Accesso alla galleria consentito");
-            } else if (fastAutoDeny) {
-                openAppSystemPermissions();
-            }
-            if (activeTab == TAB_SETTINGS && rootLayout != null) {
-                renderActiveTab();
-            }
         }
     }
 
-    // ==================== GESTIONE PERMESSI (NOTIFICHE & GALLERIA) ====================
+    // ==================== SICUREZZA SCHERMATA & CANCELLA TUTTO ====================
+
+    /** Applica o rimuove {@link WindowManager.LayoutParams#FLAG_SECURE} (anteprima app recenti e screenshot). */
+    void applyScreenSecurity() {
+        try {
+            Window window = getWindow();
+            if (window == null || prefs == null) return;
+            if (prefs.isScreenSecurityEnabled()) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Esegue "Cancella tutto": elimina dati, segreti, file interni, cache e log, e riporta al primo avvio. */
+    void performFullDataWipe() {
+        DataWipeHelper.wipeAllAppData(this, prefs, db);
+        AppLogger.init(this, prefs.isLoggingEnabled());
+        applyScreenSecurity();
+        activeTab = TAB_STOCK;
+        titleTapCount = 0;
+        startupNotifChecked = false;
+        refreshPalette();
+        uiKit.toast("Tutti i dati locali e i segreti sono stati eliminati.");
+        onboardingController.showOnboardingAnimation();
+    }
+
+    // ==================== GESTIONE PERMESSI (NOTIFICHE) ====================
 
     /** Restituisce {@code true} se le notifiche sono effettivamente abilitate a livello di sistema e runtime. */
     boolean areNotificationsEnabled() {
@@ -287,22 +310,6 @@ public class MainActivity extends Activity {
         return nm == null || nm.areNotificationsEnabled();
     }
 
-    /** Restituisce {@code true} se il permesso diretto alla galleria/immagini è concesso. */
-    boolean isGalleryPermissionGranted() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED) {
-                return true;
-            }
-            if (Build.VERSION.SDK_INT >= 34
-                    && checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
-                    == PackageManager.PERMISSION_GRANTED) {
-                return true;
-            }
-            return false;
-        }
-        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
-    }
-
     /** Richiede il permesso notifiche su Android 13+ oppure apre le impostazioni notifiche dell'app. */
     void requestNotificationPermission(int reqCode) {
         if (Build.VERSION.SDK_INT >= 33
@@ -312,19 +319,6 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, reqCode);
         } else {
             openAppNotificationSettings();
-        }
-    }
-
-    /** Richiede il permesso galleria/foto oppure apre le impostazioni permessi di sistema. */
-    void requestGalleryPermission() {
-        String perm = (Build.VERSION.SDK_INT >= 33)
-                ? Manifest.permission.READ_MEDIA_IMAGES
-                : Manifest.permission.READ_EXTERNAL_STORAGE;
-        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
-            lastPermRequestMs = System.currentTimeMillis();
-            requestPermissions(new String[]{perm}, REQ_SETTINGS_GALLERY);
-        } else {
-            openAppSystemPermissions();
         }
     }
 
@@ -674,7 +668,7 @@ public class MainActivity extends Activity {
         windowFrame.addView(rootLayout, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (debugOn) {
+        if (BuildConfig.DEBUG && debugOn) {
             DebugBannerView banner = new DebugBannerView(this);
             banner.setElevation(uiKit.dp(12));
             FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(uiKit.dp(68), uiKit.dp(68));
@@ -702,9 +696,9 @@ public class MainActivity extends Activity {
             contentContainer.addView(stockController.buildView());
         } else if (activeTab == TAB_ROADMAP) {
             contentContainer.addView(roadmapController.buildView());
-        } else if (activeTab == TAB_DEBUG && prefs.isDebugMode()) {
+        } else if (BuildConfig.DEBUG && activeTab == TAB_DEBUG && prefs.isDebugMode() && debugController != null) {
             contentContainer.addView(debugController.buildView());
-        } else if (activeTab == TAB_UNIT_TESTS && prefs.isDebugMode()) {
+        } else if (BuildConfig.DEBUG && activeTab == TAB_UNIT_TESTS && prefs.isDebugMode() && unitTestController != null) {
             contentContainer.addView(unitTestController.buildView());
         } else {
             contentContainer.addView(settingsController.buildView());

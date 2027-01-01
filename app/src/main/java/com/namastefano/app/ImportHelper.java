@@ -17,19 +17,33 @@ import java.util.zip.ZipInputStream;
 /**
  * Parser nativo (senza librerie esterne) per importare l'inventario da file {@code .csv} o {@code .xlsx}.
  * <p>
- * Per i file {@code .xlsx} (archivi ZIP OOXML) legge direttamente {@code xl/sharedStrings.xml}
- * e il primo foglio di lavoro tramite {@link ZipInputStream} e {@link XmlPullParser}.
- * Le colonne attese sono nell'ordine: Codice Prodotto, Nome Telefono, Memoria, Colore, Quantità.
+ * Misure di sicurezza applicate:
+ * <ul>
+ *   <li>riconoscimento del formato dai magic bytes reali (non solo dall'estensione);</li>
+ *   <li>limite massimo di input ({@value #MAX_INPUT_BYTES} byte), numero massimo di voci ZIP
+ *       ({@value #MAX_ZIP_ENTRIES}) e byte totali decompressi ({@value #MAX_TOTAL_UNCOMPRESSED_BYTES})
+ *       contro ZIP-bomb in {@code .xlsx};</li>
+ *   <li>rifiuto di percorsi ZIP non sicuri ({@code ..}, percorsi assoluti, backslash);</li>
+ *   <li>disattivazione esplicita dell'elaborazione DOCTYPE/entità esterne su {@link XmlPullParser}.</li>
+ * </ul>
  */
 public class ImportHelper {
 
+    static final int MAX_INPUT_BYTES = 20 * 1024 * 1024;               // 20 MB max input grezzo
+    static final int MAX_ZIP_ENTRIES = 1024;
+    static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 64L * 1024 * 1024; // 64 MB max XML decompressi
+    static final long MAX_ENTRY_BYTES = 20L * 1024 * 1024;              // 20 MB max per singolo XML
+
     /**
      * Rileva automaticamente il formato del file tramite magic bytes/estensione e ne estrae gli articoli.
-     * Rifiuta esplicitamente il vecchio formato binario {@code .xls} (OLE2).
+     * Rifiuta esplicitamente il vecchio formato binario {@code .xls} (OLE2) e file oltre 20 MB.
      */
     public static List<StockItem> importFile(byte[] fileBytes, String fileName) throws Exception {
         if (fileBytes == null || fileBytes.length == 0) {
             throw new IllegalArgumentException("Il file selezionato è vuoto.");
+        }
+        if (fileBytes.length > MAX_INPUT_BYTES) {
+            throw new IllegalArgumentException("File troppo grande (limite massimo 20 MB).");
         }
 
         // Rileva la firma binaria OLE2 (D0 CF 11 E0) tipica dei vecchi file Excel 97-2003 (.xls)
@@ -50,6 +64,9 @@ public class ImportHelper {
         String lowerName = fileName != null ? fileName.toLowerCase(Locale.ROOT) : "";
 
         if (isZip || lowerName.endsWith(".xlsx")) {
+            if (!isZip) {
+                throw new IllegalArgumentException("Il file .xlsx selezionato non è un archivio ZIP valido.");
+            }
             return parseXlsx(fileBytes);
         }
         return parseCsv(fileBytes);
@@ -57,7 +74,6 @@ public class ImportHelper {
 
     // ==================== IMPORTAZIONE CSV ====================
 
-    /** Decodifica un CSV UTF-8 (rimuovendo eventuale BOM) rilevando il separatore tra ';' e ','. */
     private static List<StockItem> parseCsv(byte[] data) {
         String text = new String(data, StandardCharsets.UTF_8);
         if (text.startsWith("\uFEFF")) {
@@ -69,7 +85,6 @@ public class ImportHelper {
         return rowsToStockItems(rows);
     }
 
-    /** Conta ';' e ',' sulla prima riga utile fuori dalle virgolette per scegliere il delimitatore. */
     private static char detectDelimiter(String text) {
         int semi = 0;
         int comma = 0;
@@ -91,7 +106,6 @@ public class ImportHelper {
         return semi >= comma ? ';' : ',';
     }
 
-    /** Parser CSV RFC-4180 che gestisce campi tra virgolette, virgolette doppie ("") e newline CRLF/LF. */
     private static List<List<String>> parseCsvRows(String text, char delimiter) {
         List<List<String>> rows = new ArrayList<>();
         List<String> currentRow = new ArrayList<>();
@@ -145,23 +159,37 @@ public class ImportHelper {
 
     // ==================== IMPORTAZIONE XLSX ====================
 
-    /** Estrae dallo ZIP OOXML la tabella delle stringhe condivise e l'XML del foglio principale. */
     private static List<StockItem> parseXlsx(byte[] data) throws Exception {
         byte[] sharedStringsXml = null;
         byte[] sheetXml = null;
 
+        int entryCount = 0;
+        long[] totalDecompressed = {0L};
+
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(data))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
+                entryCount++;
+                if (entryCount > MAX_ZIP_ENTRIES) {
+                    throw new SecurityException("File .xlsx rifiutato: troppe voci interne (limite 1024).");
+                }
                 String name = entry.getName();
+                if (entry.isDirectory()) {
+                    zis.closeEntry();
+                    continue;
+                }
+                if (!BackupZipHelper.isSafeZipEntryName(name)) {
+                    throw new SecurityException("File .xlsx rifiutato: percorso interno non sicuro.");
+                }
+
                 if ("xl/sharedStrings.xml".equals(name)) {
-                    sharedStringsXml = readCurrentEntry(zis);
+                    sharedStringsXml = readCurrentEntryBounded(zis, totalDecompressed);
                 } else if ("xl/worksheets/sheet1.xml".equals(name)) {
-                    sheetXml = readCurrentEntry(zis);
+                    sheetXml = readCurrentEntryBounded(zis, totalDecompressed);
                 } else if (sheetXml == null
                         && name.startsWith("xl/worksheets/sheet")
                         && name.endsWith(".xml")) {
-                    sheetXml = readCurrentEntry(zis);
+                    sheetXml = readCurrentEntryBounded(zis, totalDecompressed);
                 }
                 zis.closeEntry();
             }
@@ -179,22 +207,39 @@ public class ImportHelper {
         return rowsToStockItems(rows);
     }
 
-    private static byte[] readCurrentEntry(InputStream is) throws Exception {
+    private static byte[] readCurrentEntryBounded(InputStream is, long[] totalDecompressed) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
+        long entryBytes = 0L;
         int n;
         while ((n = is.read(buf)) != -1) {
+            entryBytes += n;
+            totalDecompressed[0] += n;
+            if (entryBytes > MAX_ENTRY_BYTES || totalDecompressed[0] > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                throw new SecurityException(
+                        "File .xlsx rifiutato: dimensione decompressa oltre il limite di sicurezza (64 MB).");
+            }
             bos.write(buf, 0, n);
         }
         return bos.toByteArray();
     }
 
-    /** Legge {@code xl/sharedStrings.xml} concatenando tutti i nodi {@code <t>} di ciascun elemento {@code <si>}. */
-    private static List<String> parseSharedStrings(byte[] xmlBytes) throws Exception {
-        List<String> strings = new ArrayList<>();
+    /** Crea un {@link XmlPullParser} configurato senza elaborazione DOCTYPE/entità esterne (anti-XXE). */
+    private static XmlPullParser createSafeXmlParser(byte[] xmlBytes) throws Exception {
         XmlPullParser parser = Xml.newPullParser();
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+        try {
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false);
+        } catch (Exception ignored) {
+            // Alcune implementazioni Android disabilitano già DOCDECL di default e rifiutano il toggle
+        }
         parser.setInput(new ByteArrayInputStream(xmlBytes), "UTF-8");
+        return parser;
+    }
+
+    private static List<String> parseSharedStrings(byte[] xmlBytes) throws Exception {
+        List<String> strings = new ArrayList<>();
+        XmlPullParser parser = createSafeXmlParser(xmlBytes);
 
         boolean inSi = false;
         StringBuilder current = new StringBuilder();
@@ -221,16 +266,10 @@ public class ImportHelper {
         return strings;
     }
 
-    /**
-     * Analizza {@code sheet1.xml} ricostruendo ogni riga in base al riferimento colonna ({@code r="A1"}),
-     * risolvendo gli indici delle stringhe condivise ({@code t="s"}) e riempiendo eventuali celle vuote intermedie.
-     */
     private static List<List<String>> parseWorksheet(byte[] xmlBytes, List<String> sharedStrings)
             throws Exception {
         List<List<String>> rows = new ArrayList<>();
-        XmlPullParser parser = Xml.newPullParser();
-        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
-        parser.setInput(new ByteArrayInputStream(xmlBytes), "UTF-8");
+        XmlPullParser parser = createSafeXmlParser(xmlBytes);
 
         List<String> currentRow = null;
         int nextColIdx = 0;
@@ -272,6 +311,7 @@ public class ImportHelper {
                                 resolved = sharedStrings.get(idx);
                             }
                         } catch (NumberFormatException ignored) {
+                            // Indice sharedString non numerico: mantieni testo grezzo
                         }
                     }
                     while (currentRow.size() <= currentColIdx) {
@@ -293,10 +333,6 @@ public class ImportHelper {
 
     // ==================== CONVERSIONE RIGHE -> STOCKITEM ====================
 
-    /**
-     * Converte la matrice testuale in {@link StockItem}, saltando automaticamente la riga di intestazione
-     * se riconosciuta ed escludendo righe vuote o con quantità negativa.
-     */
     private static List<StockItem> rowsToStockItems(List<List<String>> rows) {
         List<StockItem> items = new ArrayList<>();
         if (rows.isEmpty()) return items;
@@ -311,7 +347,6 @@ public class ImportHelper {
             int qty = parseQuantity(getCell(row, 4));
 
             if (codice.isEmpty() && nome.isEmpty()) continue;
-            // Ignora i prodotti con giacenza negativa (es. -1 o 1-)
             if (qty < 0) continue;
 
             items.add(new StockItem(0, codice, nome, memoria, colore, qty));
@@ -319,7 +354,6 @@ public class ImportHelper {
         return items;
     }
 
-    /** Euristica per riconoscere se la prima riga contiene intestazioni di colonna. */
     private static boolean isHeaderRow(List<String> row) {
         String c0 = getCell(row, 0).toLowerCase(Locale.ROOT);
         String c1 = getCell(row, 1).toLowerCase(Locale.ROOT);
@@ -335,7 +369,6 @@ public class ImportHelper {
         return v != null ? v.trim() : "";
     }
 
-    /** Converte una cella quantità in intero supportando virgola decimale e segno meno finale SAP ("1-"). */
     private static int parseQuantity(String raw) {
         if (raw == null || raw.trim().isEmpty()) return 0;
         try {
@@ -356,7 +389,6 @@ public class ImportHelper {
         return true;
     }
 
-    /** Converte un riferimento di colonna Excel (es. "A1" -> 0, "E2" -> 4, "AA1" -> 26) in indice 0-based. */
     private static int colIndexFromRef(String ref) {
         if (ref == null || ref.isEmpty()) return -1;
         int col = 0;

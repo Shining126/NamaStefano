@@ -55,9 +55,10 @@ public class GeminiAnalysisService extends Service {
         final String apiKey;
         final String brand;
         final boolean compareMode;
+        final boolean privacyConsentAccepted;
 
         JobParams(Uri inputUri, boolean isImage, String fallbackMime, String sourceName,
-                  String apiKey, String brand, boolean compareMode) {
+                  String apiKey, String brand, boolean compareMode, boolean privacyConsentAccepted) {
             this.inputUri = inputUri;
             this.isImage = isImage;
             this.fallbackMime = fallbackMime;
@@ -65,6 +66,7 @@ public class GeminiAnalysisService extends Service {
             this.apiKey = apiKey;
             this.brand = brand;
             this.compareMode = compareMode;
+            this.privacyConsentAccepted = privacyConsentAccepted;
         }
     }
 
@@ -109,10 +111,14 @@ public class GeminiAnalysisService extends Service {
 
     // ==================== API STATICA CHIAMATA DA UI / MAINACTIVITY ====================
 
-    /** Avvia l'analisi Gemini nel servizio in primo piano (ignora doppi avvii). */
+    /** Avvia l'analisi Gemini nel servizio in primo piano (ignora doppi avvii e verifica consenso privacy). */
     public static boolean startAnalysis(Context context, Uri inputUri, boolean isImage,
                                         String fallbackMime, String sourceName,
-                                        String apiKey, String brand, boolean compareMode) {
+                                        String apiKey, String brand, boolean compareMode,
+                                        boolean privacyConsentAccepted) {
+        if (!privacyConsentAccepted) {
+            return false;
+        }
         synchronized (LOCK) {
             if (running) return false;
             running = true;
@@ -121,7 +127,8 @@ public class GeminiAnalysisService extends Service {
             currentProgress = 6;
             currentStage = stageForProgress(6, isImage);
             pendingOutcome = null;
-            queuedJob = new JobParams(inputUri, isImage, fallbackMime, sourceName, apiKey, brand, compareMode);
+            queuedJob = new JobParams(inputUri, isImage, fallbackMime, sourceName,
+                    apiKey, brand, compareMode, privacyConsentAccepted);
         }
 
         Context appCtx = context.getApplicationContext();
@@ -153,6 +160,7 @@ public class GeminiAnalysisService extends Service {
      * l'avanzamento da 0% a 100% e al termine invia la notifica di completamento.
      */
     public static boolean startNotificationTest(Context context) {
+        if (!BuildConfig.DEBUG) return false;
         synchronized (LOCK) {
             if (running) return false;
             running = true;
@@ -376,7 +384,8 @@ public class GeminiAnalysisService extends Service {
                 updateProgress(26, stageForProgress(26, job.isImage), true);
 
                 GeminiClient.AnalysisResult res =
-                        GeminiClient.analyzeDocument(payloadBytes, mime, job.apiKey, job.brand);
+                        GeminiClient.analyzeDocument(payloadBytes, mime, job.apiKey, job.brand,
+                                job.privacyConsentAccepted);
 
                 if (cancelled) return;
 

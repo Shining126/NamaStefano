@@ -297,7 +297,7 @@ public class UpdateController {
 
         host.getExecutor().execute(() -> {
             try {
-                AppUpdater.downloadAndInstall(host, info.apkUrl, (percent, downloaded, total) ->
+                AppUpdater.downloadAndInstall(host, info.apkUrl, info.apkSha256, (percent, downloaded, total) ->
                         host.getMainHandler().post(() -> {
                             if (percent >= 0) {
                                 pb.setIndeterminate(false);

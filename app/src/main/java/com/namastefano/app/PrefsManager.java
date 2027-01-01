@@ -43,6 +43,8 @@ public class PrefsManager {
     private static final String KEY_USER_AVATAR_HASH = "user_avatar_hash";
     private static final String KEY_USER_AVATAR_UPDATED_AT = "user_avatar_updated_at";
     private static final String KEY_PRIVACY_CONSENT = "privacy_consent_accepted";
+    private static final String KEY_PRIVACY_CONSENT_AT = "privacy_consent_timestamp";
+    private static final String KEY_SCREEN_SECURITY = "screen_security_enabled";
     private static final String KEY_DONT_ASK_NOTIFICATIONS = "dont_ask_notifications";
     private static final String KEY_DIAMDSYNC_SERVER = "diamdsync_server_url";
     private static final String KEY_DIAMDSYNC_EMAIL = "diamdsync_email";
@@ -79,9 +81,28 @@ public class PrefsManager {
     );
 
     private final SharedPreferences prefs;
+    private final SecretStore secretStore;
 
     public PrefsManager(Context context) {
-        this.prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        this.prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        this.secretStore = new SecretStore(context);
+        this.secretStore.migrateFromPlaintextPrefs(this.prefs);
+    }
+
+    /** Restituisce {@code true} solo nelle build di sviluppo (esclude le funzioni debug dalla Release). */
+    public static boolean isDeveloperBuild() {
+        return BuildConfig.DEBUG;
+    }
+
+    /** Restituisce {@code true} se l'ultimo salvataggio di un segreto è rimasto solo in memoria per errore Keystore. */
+    public boolean isLastSecretWriteMemoryOnly() {
+        return secretStore.isLastWriteMemoryOnly();
+    }
+
+    /** Cancella atomicamente tutte le preferenze e tutti i segreti cifrati nell'Android Keystore. */
+    public void clearAllPreferencesAndSecrets() {
+        secretStore.clearAll();
+        prefs.edit().clear().commit();
     }
 
     public boolean isOnboardingCompleted() {
@@ -93,10 +114,11 @@ public class PrefsManager {
     }
 
     public boolean isDebugMode() {
-        return prefs.getBoolean(KEY_DEBUG_MODE, false);
+        return BuildConfig.DEBUG && prefs.getBoolean(KEY_DEBUG_MODE, false);
     }
 
     public void setDebugMode(boolean enabled) {
+        if (!BuildConfig.DEBUG) return;
         prefs.edit().putBoolean(KEY_DEBUG_MODE, enabled).apply();
     }
 
@@ -108,22 +130,33 @@ public class PrefsManager {
         prefs.edit().putBoolean(KEY_LOGGING_ENABLED, enabled).apply();
     }
 
-    /** Restituisce {@code true} se il cheat per sbloccare il caricamento PDF nella sezione AI è attivo. */
-    public boolean isCheatPdfEnabled() {
-        return prefs.getBoolean(KEY_CHEAT_PDF, false);
+    /** Restituisce {@code true} se la protezione schermata/app recenti ({@code FLAG_SECURE}) è attiva. */
+    public boolean isScreenSecurityEnabled() {
+        return prefs.getBoolean(KEY_SCREEN_SECURITY, false);
     }
 
-    /** Attiva o disattiva il cheat che mostra il pulsante PDF nella sezione AI. */
+    /** Attiva o disattiva la protezione contro screenshot e anteprima app recenti ({@code FLAG_SECURE}). */
+    public void setScreenSecurityEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_SCREEN_SECURITY, enabled).apply();
+    }
+
+    /** Restituisce {@code true} se il cheat per sbloccare il caricamento PDF nella sezione AI è attivo (solo Debug). */
+    public boolean isCheatPdfEnabled() {
+        return BuildConfig.DEBUG && prefs.getBoolean(KEY_CHEAT_PDF, false);
+    }
+
+    /** Attiva o disattiva il cheat che mostra il pulsante PDF nella sezione AI (solo Debug). */
     public void setCheatPdfEnabled(boolean enabled) {
+        if (!BuildConfig.DEBUG) return;
         prefs.edit().putBoolean(KEY_CHEAT_PDF, enabled).apply();
     }
 
     /**
      * Indica se il caricamento di documenti PDF nella sezione AI deve essere visibile:
-     * attivo solo se la Modalità Debug è accesa oppure il relativo cheat è abilitato.
+     * attivo solo in build di sviluppo con Modalità Debug o cheat abilitato.
      */
     public boolean isPdfUploadEnabled() {
-        return isDebugMode() || isCheatPdfEnabled();
+        return BuildConfig.DEBUG && (isDebugMode() || isCheatPdfEnabled());
     }
 
     /**
@@ -291,8 +324,19 @@ public class PrefsManager {
         return prefs.getBoolean(KEY_PRIVACY_CONSENT, false);
     }
 
+    /** Restituisce il timestamp (epoch ms) in cui l'utente ha espresso il consenso privacy, oppure 0 se assente. */
+    public long getPrivacyConsentTimestamp() {
+        return prefs.getLong(KEY_PRIVACY_CONSENT_AT, 0L);
+    }
+
     public void setPrivacyConsentAccepted(boolean accepted) {
-        prefs.edit().putBoolean(KEY_PRIVACY_CONSENT, accepted).apply();
+        SharedPreferences.Editor ed = prefs.edit().putBoolean(KEY_PRIVACY_CONSENT, accepted);
+        if (accepted) {
+            ed.putLong(KEY_PRIVACY_CONSENT_AT, System.currentTimeMillis());
+        } else {
+            ed.remove(KEY_PRIVACY_CONSENT_AT);
+        }
+        ed.apply();
     }
 
     /** Indica se l'utente ha spuntato "Non chiedermelo più" nel pop-up notifiche all'avvio. */
@@ -341,11 +385,12 @@ public class PrefsManager {
     }
 
     public String getDiamdSyncPassword() {
-        return prefs.getString(KEY_DIAMDSYNC_PASS, "");
+        return secretStore.getSecret(SecretStore.KEY_SYNC_PASSWORD);
     }
 
     public void setDiamdSyncPassword(String password) {
-        prefs.edit().putString(KEY_DIAMDSYNC_PASS, password != null ? password : "").apply();
+        secretStore.putSecret(SecretStore.KEY_SYNC_PASSWORD, password);
+        prefs.edit().remove(KEY_DIAMDSYNC_PASS).apply();
     }
 
     public boolean hasDiamdSyncSaved() {
@@ -353,11 +398,12 @@ public class PrefsManager {
     }
 
     public String getDiamdSyncToken() {
-        return prefs.getString(KEY_DIAMDSYNC_TOKEN, "").trim();
+        return secretStore.getSecret(SecretStore.KEY_SYNC_TOKEN);
     }
 
     public void setDiamdSyncToken(String token) {
-        prefs.edit().putString(KEY_DIAMDSYNC_TOKEN, token != null ? token.trim() : "").apply();
+        secretStore.putSecret(SecretStore.KEY_SYNC_TOKEN, token);
+        prefs.edit().remove(KEY_DIAMDSYNC_TOKEN).apply();
     }
 
     public long getDiamdSyncTokenExpiresAt() {
@@ -392,6 +438,7 @@ public class PrefsManager {
 
     /** Azzera il token Bearer, la scadenza e la revisione locale (usato su logout o cambio account). */
     public void clearDiamdSyncSession() {
+        secretStore.removeSecret(SecretStore.KEY_SYNC_TOKEN);
         prefs.edit()
                 .remove(KEY_DIAMDSYNC_TOKEN)
                 .remove(KEY_DIAMDSYNC_TOKEN_EXPIRES)
@@ -538,40 +585,70 @@ public class PrefsManager {
     }
 
     public String getApiKey() {
-        return prefs.getString(KEY_API_KEY, "").trim();
+        return secretStore.getSecret(SecretStore.KEY_GEMINI_API_KEY);
     }
 
     public void setApiKey(String apiKey) {
-        prefs.edit().putString(KEY_API_KEY, apiKey != null ? apiKey.trim() : "").apply();
+        setApiKeySecure(apiKey);
     }
 
     /**
-     * Restituisce l'URL del manifest OTA salvato, oppure quello predefinito se vuoto.
-     * Migra automaticamente eventuali vecchi URL salvati dalla repository precedente {@code StefanNeithor-updates}.
+     * Salva la Gemini API Key nell'archivio cifrato Android Keystore.
+     *
+     * @return {@code true} se salvata cifrata (o rimossa se vuota), {@code false} se il Keystore
+     *         non è disponibile e il valore è stato mantenuto solo in RAM per questa sessione.
+     */
+    public boolean setApiKeySecure(String apiKey) {
+        boolean saved = secretStore.putSecret(SecretStore.KEY_GEMINI_API_KEY, apiKey);
+        if (saved) {
+            prefs.edit().remove(KEY_API_KEY).apply();
+        }
+        return saved;
+    }
+
+    /**
+     * Restituisce l'URL del manifest OTA salvato se rientra nell'allowlist HTTPS consentita,
+     * oppure quello predefinito se vuoto, obsoleto o non autorizzato.
      */
     public String getUpdateUrl() {
         String saved = prefs.getString(KEY_UPDATE_URL, "").trim();
         if (saved.isEmpty()) {
             return DEFAULT_UPDATE_URL;
         }
-        if (isLegacyUpdateUrl(saved)) {
+        if (isLegacyUpdateUrl(saved) || !AppUpdater.isAllowedUpdateUrl(saved)) {
             prefs.edit().putString(KEY_UPDATE_URL, DEFAULT_UPDATE_URL).apply();
             return DEFAULT_UPDATE_URL;
         }
         return saved;
     }
 
-    /** Salva l'URL del manifest OTA, convertendo al nuovo URL se corrisponde alla vecchia repository. */
-    public void setUpdateUrl(String url) {
+    /**
+     * Salva l'URL del manifest OTA solo se valido e compreso nell'allowlist HTTPS del progetto.
+     *
+     * @return {@code true} se salvato (o reimpostato al predefinito), {@code false} se rifiutato.
+     */
+    public boolean setUpdateUrl(String url) {
         String clean = url != null ? url.trim() : "";
-        if (isLegacyUpdateUrl(clean)) {
-            clean = DEFAULT_UPDATE_URL;
+        if (clean.isEmpty() || isLegacyUpdateUrl(clean)) {
+            prefs.edit().putString(KEY_UPDATE_URL, DEFAULT_UPDATE_URL).apply();
+            return true;
+        }
+        if (!AppUpdater.isAllowedUpdateUrl(clean)) {
+            return false;
         }
         prefs.edit().putString(KEY_UPDATE_URL, clean).apply();
+        return true;
     }
 
     private boolean isLegacyUpdateUrl(String url) {
-        return url != null && url.toLowerCase(Locale.ROOT).contains(LEGACY_UPDATE_REPO);
+        if (url == null) return false;
+        try {
+            java.net.URI uri = new java.net.URI(url.trim());
+            String path = uri.getPath();
+            return path != null && path.toLowerCase(Locale.ROOT).contains(LEGACY_UPDATE_REPO);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public boolean isAutoCheckUpdate() {
@@ -583,23 +660,18 @@ public class PrefsManager {
     }
 
     /**
-     * Genera un riepilogo testuale di tutte le preferenze per il pannello Debug,
-     * mascherando parzialmente la Gemini API Key per sicurezza.
+     * Genera un riepilogo testuale delle preferenze non sensibili per il pannello Debug,
+     * mascherando i segreti (max ultimi 4 caratteri) e omettendo dati personali in chiaro.
      */
     public String dumpRawPreferences() {
-        String key = getApiKey();
-        String maskedKey = key.isEmpty()
-                ? "(vuota)"
-                : (key.length() > 10
-                ? key.substring(0, 6) + "..." + key.substring(key.length() - 4) + " (" + key.length() + " char)"
-                : "*** (" + key.length() + " char)");
+        String maskedKey = SecretStore.maskForDisplay(getApiKey());
 
         StringBuilder sb = new StringBuilder();
         sb.append("onboarding_done = ").append(isOnboardingCompleted()).append("\n");
         sb.append("privacy_consent_accepted = ").append(isPrivacyConsentAccepted()).append("\n");
-        sb.append("user_first_name = ").append(getUserFirstName()).append("\n");
-        sb.append("user_last_name = ").append(getUserLastName()).append("\n");
-        sb.append("user_email = ").append(getUserEmail()).append("\n");
+        sb.append("privacy_consent_timestamp = ").append(getPrivacyConsentTimestamp()).append("\n");
+        sb.append("screen_security_enabled = ").append(isScreenSecurityEnabled()).append("\n");
+        sb.append("profile_configured = ").append(!getUserFirstName().isEmpty()).append("\n");
         sb.append("user_avatar_color = ").append(getUserAvatarColor()).append("\n");
         sb.append("user_avatar_seed = ").append(getUserAvatarSeed()).append("\n");
         sb.append("debug_mode = ").append(isDebugMode()).append("\n");
@@ -785,10 +857,8 @@ public class PrefsManager {
                 if (!obj.has("sync_gemini_api_key")) {
                     setSyncGeminiApiKeyEnabled(true);
                 }
-                String masked = remoteApiKey.length() > 8
-                        ? (remoteApiKey.substring(0, 4) + "..." + remoteApiKey.substring(remoteApiKey.length() - 4))
-                        : "***";
-                AppLogger.ok("DIAMDSYNC", "Gemini API Key recuperata e salvata dal server (" + masked + ")");
+                AppLogger.ok("DIAMDSYNC", "Gemini API Key recuperata e salvata dal server ("
+                        + SecretStore.maskForDisplay(remoteApiKey) + ")");
             }
         }
     }
@@ -826,12 +896,24 @@ public class PrefsManager {
 
     /**
      * Serializza tutte le impostazioni correnti in formato chiave=valore (.conf)
-     * pronto per il backup o il trasferimento su un altro dispositivo.
+     * SENZA esportare la Gemini API Key in chiaro (comportamento sicuro predefinito).
      */
     public String exportConfString() {
+        return exportConfString(false);
+    }
+
+    /**
+     * Serializza tutte le impostazioni correnti in formato chiave=valore (.conf).
+     * La {@code gemini_api_key} viene inclusa solo su scelta esplicita dell'utente ({@code includeSecrets = true}).
+     */
+    public String exportConfString(boolean includeSecrets) {
         StringBuilder sb = new StringBuilder();
         sb.append("# Diamond Stock IA - Configurazione esportata (.conf)\n");
-        sb.append("# Attenzione: questo file contiene la tua Gemini API Key, conservalo in luogo sicuro.\n\n");
+        if (includeSecrets) {
+            sb.append("# ATTENZIONE: questo file contiene la tua Gemini API Key in chiaro, conservalo in luogo sicuro.\n\n");
+        } else {
+            sb.append("# Nota sicurezza: la Gemini API Key non è inclusa in questo export.\n\n");
+        }
         sb.append("app_theme=").append(getTheme()).append("\n");
         sb.append("custom_accent_color=").append(getCustomColor()).append("\n");
         sb.append("active_brand=").append(getBrand()).append("\n");
@@ -843,19 +925,21 @@ public class PrefsManager {
             cb.append(customBrands.get(i));
         }
         sb.append("custom_brands=").append(cb).append("\n");
-        sb.append("gemini_api_key=").append(getApiKey()).append("\n");
+        if (includeSecrets && !getApiKey().isEmpty()) {
+            sb.append("gemini_api_key=").append(getApiKey()).append("\n");
+        }
         sb.append("update_server_url=").append(getUpdateUrl()).append("\n");
         sb.append("auto_check_update=").append(isAutoCheckUpdate()).append("\n");
-        sb.append("debug_mode=").append(isDebugMode()).append("\n");
+        sb.append("screen_security_enabled=").append(isScreenSecurityEnabled()).append("\n");
         sb.append("logging_enabled=").append(isLoggingEnabled()).append("\n");
-        sb.append("cheat_pdf_enabled=").append(isCheatPdfEnabled()).append("\n");
         sb.append("user_first_name=").append(getUserFirstName()).append("\n");
         sb.append("user_last_name=").append(getUserLastName()).append("\n");
         sb.append("user_email=").append(getUserEmail()).append("\n");
         sb.append("user_avatar_seed=").append(getUserAvatarSeed()).append("\n");
         sb.append("privacy_consent_accepted=").append(isPrivacyConsentAccepted()).append("\n");
-        sb.append("diamdsync_server_url=").append(getDiamdSyncServer()).append("\n");
-        sb.append("diamdsync_email=").append(getDiamdSyncEmail()).append("\n");
+        if (getPrivacyConsentTimestamp() > 0L) {
+            sb.append("privacy_consent_timestamp=").append(getPrivacyConsentTimestamp()).append("\n");
+        }
         sb.append("sync_gemini_api_key=").append(isSyncGeminiApiKeyEnabled()).append("\n");
         return sb.toString();
     }
@@ -932,24 +1016,33 @@ public class PrefsManager {
                     }
                     break;
                 case "update_server_url":
-                    setUpdateUrl(val);
-                    applied++;
+                    if (setUpdateUrl(val)) {
+                        applied++;
+                    }
                     break;
                 case "auto_check_update":
                     setAutoCheckUpdate("true".equalsIgnoreCase(val) || "1".equals(val));
                     applied++;
                     break;
-                case "debug_mode":
-                    setDebugMode("true".equalsIgnoreCase(val) || "1".equals(val));
+                case "screen_security_enabled":
+                    setScreenSecurityEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
                     applied++;
+                    break;
+                case "debug_mode":
+                    if (BuildConfig.DEBUG) {
+                        setDebugMode("true".equalsIgnoreCase(val) || "1".equals(val));
+                        applied++;
+                    }
                     break;
                 case "logging_enabled":
                     setLoggingEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
                     applied++;
                     break;
                 case "cheat_pdf_enabled":
-                    setCheatPdfEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
-                    applied++;
+                    if (BuildConfig.DEBUG) {
+                        setCheatPdfEnabled("true".equalsIgnoreCase(val) || "1".equals(val));
+                        applied++;
+                    }
                     break;
                 case "user_first_name":
                     setUserFirstName(val);
@@ -973,6 +1066,15 @@ public class PrefsManager {
                 case "privacy_consent_accepted":
                     setPrivacyConsentAccepted("true".equalsIgnoreCase(val) || "1".equals(val));
                     applied++;
+                    break;
+                case "privacy_consent_timestamp":
+                    try {
+                        long ts = Long.parseLong(val);
+                        if (ts > 0L && isPrivacyConsentAccepted()) {
+                            prefs.edit().putLong(KEY_PRIVACY_CONSENT_AT, ts).apply();
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
                     break;
                 case "diamdsync_server_url":
                     setDiamdSyncServer(val);

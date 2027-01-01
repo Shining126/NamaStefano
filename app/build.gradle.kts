@@ -25,6 +25,18 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank()
         && !releaseKeyAlias.isNullOrBlank()
         && !releaseKeyPass.isNullOrBlank()
 
+// Fail-fast: se viene richiesta una build Release senza chiave di firma, blocca subito la compilazione
+// invece di generare silenziosamente un APK non firmato o firmato in debug.
+val wantsReleaseBuild = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
+}
+if (wantsReleaseBuild && !hasReleaseSigning) {
+    throw GradleException(
+        "Firma Release mancante: configura keystore.properties oppure le variabili KEYSTORE_FILE, " +
+            "KEYSTORE_PASSWORD, KEY_ALIAS e KEY_PASSWORD prima di compilare una build Release."
+    )
+}
+
 android {
     namespace = "com.namastefano.app"
     compileSdk = 36
@@ -33,8 +45,12 @@ android {
         applicationId = "com.namastefano.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "2.0.5"
+        versionCode = 26
+        versionName = "2.1.0"
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {
@@ -50,8 +66,12 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -62,4 +82,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    // Zero dipendenze runtime nell'APK (solo Android SDK + Java 17).
+    // Dipendenze esclusive per i test automatici JVM (non entrano mai nell'APK):
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

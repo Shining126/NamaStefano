@@ -149,11 +149,22 @@ public class ExportHelper {
         zos.closeEntry();
     }
 
-    /** Costruisce una cella stringa OOXML di tipo {@code inlineStr} (evita di generare sharedStrings.xml). */
+    /** Costruisce una cella stringa OOXML di tipo {@code inlineStr} (proteggendo da formula injection). */
     private static String xlsxStrCell(String ref, String value, boolean header) {
         String style = header ? " s=\"1\"" : "";
+        String safe = header ? (value != null ? value : "") : sanitizeFormulaCell(value);
         return "<c r=\"" + ref + "\"" + style + " t=\"inlineStr\"><is><t>"
-                + escapeXml(value) + "</t></is></c>";
+                + escapeXml(safe) + "</t></is></c>";
+    }
+
+    /** Neutralizza eventuale Excel/CSV Formula Injection preponendo un apostrofo alle celle di testo libero. */
+    static String sanitizeFormulaCell(String s) {
+        if (s == null || s.isEmpty()) return "";
+        char first = s.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+            return "'" + s;
+        }
+        return s;
     }
 
     /** Effettua l'escape delle 5 entità XML riservate per evitare file corrotti. */
@@ -166,12 +177,12 @@ public class ExportHelper {
                 .replace("'", "&apos;");
     }
 
-    /** Racchiude tra virgolette una cella CSV se contiene separatori, virgolette o ritorni a capo. */
-    private static String csvCell(String s) {
-        if (s == null) return "";
-        if (s.contains(";") || s.contains("\"") || s.contains("\n") || s.contains("\r")) {
-            return "\"" + s.replace("\"", "\"\"") + "\"";
+    /** Racchiude tra virgolette una cella CSV se contiene separatori, virgolette o newline (con difesa anti-formula). */
+    static String csvCell(String s) {
+        String safe = sanitizeFormulaCell(s);
+        if (safe.contains(";") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r")) {
+            return "\"" + safe.replace("\"", "\"\"") + "\"";
         }
-        return s;
+        return safe;
     }
 }

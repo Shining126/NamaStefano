@@ -169,6 +169,7 @@ public class OnboardingController {
      * e tutti gli step del Wizard in anteprima interattiva senza salvare o modificare alcun dato reale.
      */
     public void showShowcaseAnimation() {
+        if (!BuildConfig.DEBUG) return;
         showcaseMode = true;
         resetShowcaseState();
         showOnboardingAnimation(false);
@@ -792,7 +793,7 @@ public class OnboardingController {
 
                     EditText pwdInput = ui.createStyledEditText(
                             recoveryCreateAccountMode ? "Scegli una password (min. 8 caratteri)" : "Password");
-                    pwdInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                    pwdInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                     pwdInput.setPadding(ui.dp(16), ui.dp(13), ui.dp(16), ui.dp(13));
                     pwdInput.setBackground(ThemePalette.roundedRect(
                             palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
@@ -805,7 +806,7 @@ public class OnboardingController {
                     final EditText confirmPwdInput;
                     if (recoveryCreateAccountMode) {
                         confirmPwdInput = ui.createStyledEditText("Conferma password");
-                        confirmPwdInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                        confirmPwdInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                         confirmPwdInput.setPadding(ui.dp(16), ui.dp(13), ui.dp(16), ui.dp(13));
                         confirmPwdInput.setBackground(ThemePalette.roundedRect(
                                 palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
@@ -836,8 +837,8 @@ public class OnboardingController {
                     togglePwd.setOnClickListener(v -> {
                         pwdVisible[0] = !pwdVisible[0];
                         int t = pwdVisible[0]
-                                ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-                                : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                                ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+                                : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                         pwdInput.setInputType(t);
                         if (confirmPwdInput != null) confirmPwdInput.setInputType(t);
                         pwdInput.setSelection(pwdInput.getText().length());
@@ -956,14 +957,29 @@ public class OnboardingController {
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
             EditText apiInput = ui.createStyledEditText("Incolla qui la tua Gemini API Key...");
-            apiInput.setText(showcaseMode ? showcaseApiKey : prefs.getApiKey());
-            apiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            apiInput.setText(showcaseMode ? showcaseApiKey : "");
+            apiInput.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             apiInput.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
             apiInput.setBackground(ThemePalette.roundedRect(
                     palette.surfaceAlt, palette.border, ui.dp(1), ui.dp(18)));
             pageBody.addView(apiInput, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             apiKeyRef[0] = apiInput;
+
+            if (!showcaseMode && !prefs.getApiKey().isEmpty()) {
+                TextView savedHint = new TextView(host);
+                savedHint.setText("Chiave già salvata nell'archivio sicuro: "
+                        + SecretStore.maskForDisplay(prefs.getApiKey())
+                        + " (lascia vuoto per mantenerla)");
+                savedHint.setTextSize(12);
+                savedHint.setTextColor(palette.textSecondary);
+                LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                shLp.topMargin = ui.dp(6);
+                pageBody.addView(savedHint, shLp);
+            }
 
             LinearLayout helperRow = new LinearLayout(host);
             helperRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -978,13 +994,7 @@ public class OnboardingController {
             apiLink.setTypeface(Typeface.DEFAULT_BOLD);
             apiLink.setTextColor(palette.accent);
             apiLink.setPaintFlags(apiLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-            apiLink.setOnClickListener(v -> {
-                try {
-                    host.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MainActivity.AI_STUDIO_KEYS_URL)));
-                } catch (Exception e) {
-                    ui.toast("Nessun browser trovato per aprire il link.");
-                }
-            });
+            apiLink.setOnClickListener(v -> ui.openExternalHttpsLink(MainActivity.AI_STUDIO_KEYS_URL));
             helperRow.addView(apiLink, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -999,8 +1009,8 @@ public class OnboardingController {
             toggleVis.setOnClickListener(v -> {
                 visible[0] = !visible[0];
                 apiInput.setInputType(visible[0]
-                        ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-                        : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                        ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+                        : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
                 apiInput.setSelection(apiInput.getText().length());
                 toggleVis.setText(visible[0] ? "Nascondi" : "Mostra");
             });
@@ -1357,7 +1367,10 @@ public class OnboardingController {
                     if (apiKeyRef[0] != null) {
                         String entered = apiKeyRef[0].getText().toString().trim();
                         if (!entered.isEmpty()) {
-                            prefs.setApiKey(entered);
+                            boolean savedEncrypted = prefs.setApiKeySecure(entered);
+                            if (!savedEncrypted) {
+                                ui.toast("Archivio sicuro non disponibile: API Key tenuta solo in memoria per questa sessione.");
+                            }
                         }
                     }
                     if (alreadyAuthed && regSyncApiCbRef[0] != null) {
@@ -1573,7 +1586,7 @@ public class OnboardingController {
 
         TextView p1 = new TextView(host);
         p1.setText("• Le foto o i documenti che scegli nella sezione AI vengono inviati direttamente alle API di Google Gemini usando la tua API Key personale per estrarre modelli e giacenze.\n"
-                + "• L'app non utilizza server intermedi di terze parti: inventario, snapshot, API Key e impostazioni restano salvati localmente sul tuo dispositivo.");
+                + "• L'app non utilizza server intermedi di terze parti: la API Key è cifrata nell'Android Keystore, mentre inventario, snapshot e impostazioni restano salvati nella cartella privata del dispositivo (non cifrata dall'app e non inclusa nei backup cloud Android).");
         p1.setTextSize(13);
         p1.setLineSpacing(ui.dp(2), 1f);
         p1.setTextColor(palette.textSecondary);

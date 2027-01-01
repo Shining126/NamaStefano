@@ -3,54 +3,121 @@ package com.namastefano.app;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
-import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
-
 /**
  * Client HTTP nativo Java puro ({@link HttpURLConnection} + {@link org.json.JSONObject})
- * conforme al contratto REST di **Diamond Sync System**.
+ * per il modulo di sincronizzazione remota (attualmente nascosto a livello grafico).
  * <p>
- * Sicurezza HTTPS: impone {@code https://} per host pubblici; consente {@code http://} o certificati
- * locali solo su indirizzi LAN privati ({@code 10.0.2.2}, {@code localhost}, {@code 192.168.x.x}, {@code 10.x.x.x}).
+ * Sicurezza applicata:
+ * <ul>
+ *   <li>verifica certificati TLS di sistema sempre attiva (nessun {@code TrustManager} permissivo);</li>
+ *   <li>redirect disabilitati ({@code setInstanceFollowRedirects(false)}) per non esporre il token Bearer;</li>
+ *   <li>parsing rigoroso dell'URL tramite {@link URI} (rifiuta credenziali nell'URL e schemi non HTTP/HTTPS;
+ *       consente {@code http://} solo verso host LAN privati / loopback / VPN private);</li>
+ *   <li>limiti massimi in lettura su JSON (8 MB) e immagini avatar (2 MB).</li>
+ * </ul>
  */
 public class DiamondSyncClient {
 
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int READ_TIMEOUT_MS = 15_000;
+    private static final int MAX_JSON_RESPONSE_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_AVATAR_RESPONSE_BYTES = 2 * 1024 * 1024;
 
     private final String baseUrl;
-    private final boolean allowInsecureDebug;
 
-    public DiamondSyncClient(String rawBaseUrl, boolean allowInsecureDebug) {
+    public DiamondSyncClient(String rawBaseUrl, boolean unusedLegacyDebugFlag) {
         String u = rawBaseUrl == null ? "" : rawBaseUrl.trim();
         while (u.endsWith("/")) {
             u = u.substring(0, u.length() - 1);
         }
         this.baseUrl = u;
-        this.allowInsecureDebug = allowInsecureDebug;
     }
 
     public String getBaseUrl() {
         return baseUrl;
     }
 
-    /** Risultato tipizzato di una chiamata API DiamondSync (HTTP status + payload JSON). */
+    /**
+     * Valida l'URL del server tramite {@link URI}: accetta solo {@code https} (o {@code http}
+     * esclusivamente verso indirizzi di rete locale/privata) e rifiuta credenziali inline ({@code user:pass@host}).
+     */
+    public static void validateServerUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            throw new IllegalArgumentException("Inserisci prima l'indirizzo del server.");
+        }
+        URI uri;
+        try {
+            uri = new URI(rawUrl.trim());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Indirizzo server non valido.");
+        }
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        if (!"https".equals(scheme) && !"http".equals(scheme)) {
+            throw new IllegalArgumentException("Indirizzo server non valido: usa https:// (o http:// solo in rete locale).");
+        }
+        if (uri.getRawUserInfo() != null && !uri.getRawUserInfo().isEmpty()) {
+            throw new IllegalArgumentException("Indirizzo server non consentito: non includere utente o password nell'URL.");
+        }
+        String host = uri.getHost();
+        if (host == null || host.trim().isEmpty()) {
+            throw new IllegalArgumentException("Host del server mancante nell'URL.");
+        }
+        if ("http".equals(scheme) && !isPrivateLanHost(host)) {
+            throw new IllegalArgumentException("HTTPS obbligatorio per server pubblici: usa un indirizzo https://.");
+        }
+    }
+
+    /** Restituisce {@code true} solo per loopback, LAN RFC1918, link-local, CGNAT/VPN 100.64/10, IPv6 ULA e {@code .local}. */
+    static boolean isPrivateLanHost(String host) {
+        if (host == null || host.trim().isEmpty()) return false;
+        String h = host.trim().toLowerCase(Locale.ROOT);
+        if (h.startsWith("[") && h.endsWith("]")) {
+            h = h.substring(1, h.length() - 1);
+        }
+        if ("localhost".equals(h) || h.endsWith(".local")) {
+            return true;
+        }
+        // Verifica numerica IPv4 / IPv6 senza risolvere DNS esterni
+        if (h.matches("^[0-9.]+$") || h.contains(":")) {
+            try {
+                InetAddress addr = InetAddress.getByName(h);
+                if (addr.isLoopbackAddress() || addr.isSiteLocalAddress() || addr.isLinkLocalAddress()) {
+                    return true;
+                }
+                byte[] b = addr.getAddress();
+                if (b.length == 4) {
+                    int o0 = b[0] & 0xFF;
+                    int o1 = b[1] & 0xFF;
+                    // 100.64.0.0/10 (VPN private es. Tailscale / CGNAT)
+                    if (o0 == 100 && o1 >= 64 && o1 <= 127) {
+                        return true;
+                    }
+                } else if (b.length == 16) {
+                    // IPv6 Unique Local Address fc00::/7
+                    if ((b[0] & 0xFE) == 0xFC) {
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** Risultato tipizzato di una chiamata API sync (HTTP status + payload JSON). */
     public static class ApiResult {
         public final int statusCode;
         public final JSONObject json;
@@ -114,7 +181,6 @@ public class DiamondSyncClient {
         return request("POST", "/api/v1/auth/login", null, b, null);
     }
 
-    /** Registra un nuovo account direttamente dall'app tramite {@code POST /api/v1/auth/register}. */
     public ApiResult register(String email, String password, String firstName, String lastName) throws Exception {
         JSONObject b = new JSONObject()
                 .put("email", safe(email))
@@ -150,10 +216,6 @@ public class DiamondSyncClient {
         return request("PUT", "/api/v1/stock", token, b, null);
     }
 
-    /**
-     * Invia modifiche incrementali usando {@code POST} + header {@code X-HTTP-Method-Override: PATCH}
-     * per evitare {@code ProtocolException} su versioni di {@link HttpURLConnection} Android.
-     */
     public ApiResult applyStockDiff(String token, long baseRev, JSONArray upsert, JSONArray delete)
             throws Exception {
         JSONObject b = new JSONObject()
@@ -198,32 +260,19 @@ public class DiamondSyncClient {
         return request("PUT", "/api/v1/profile", token, profileBody, null);
     }
 
-    /**
-     * Carica lo sfondo profilo in formato binario PNG ({@code 256×256}, senza iniziali)
-     * su {@code PUT /api/v1/profile/avatar}.
-     */
     public ApiResult uploadAvatarPng(String token, byte[] pngBytes, long seed, String colorsCsv) throws Exception {
-        if (baseUrl.isEmpty()) {
-            throw new IllegalArgumentException("Inserisci prima l'indirizzo del server Diamond Sync System.");
-        }
-        String lowerUrl = baseUrl.toLowerCase(Locale.ROOT);
-        boolean isPrivateLan = isPrivateLanHost(lowerUrl);
-        if (!allowInsecureDebug && !isPrivateLan && !lowerUrl.startsWith("https://")) {
-            throw new IllegalArgumentException("HTTPS obbligatorio per server pubblici: usa un indirizzo https://.");
-        }
-
+        validateServerUrl(baseUrl);
         HttpURLConnection conn = null;
         try {
             URL url = new URL(baseUrl + "/api/v1/profile/avatar");
             conn = (HttpURLConnection) url.openConnection();
-            if ((allowInsecureDebug || isPrivateLan) && conn instanceof HttpsURLConnection) {
-                applyDebugTrustAll((HttpsURLConnection) conn);
-            }
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("PUT");
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("Content-Type", "image/png");
+            conn.setRequestProperty("Connection", "close");
             if (token != null && !token.isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + token);
             }
@@ -238,8 +287,11 @@ public class DiamondSyncClient {
             }
 
             int code = conn.getResponseCode();
-            InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
-            String raw = readStreamUtf8(stream);
+            if (code >= 300 && code < 400) {
+                throw new Exception("Reindirizzamento non consentito su endpoint autenticato.");
+            }
+            InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            String raw = readStreamUtf8Bounded(stream, MAX_JSON_RESPONSE_BYTES);
             JSONObject json;
             try {
                 json = raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
@@ -252,32 +304,18 @@ public class DiamondSyncClient {
         }
     }
 
-    /**
-     * Scarica l'immagine profilo (PNG/JPEG/WebP, senza iniziali) da {@code GET /api/v1/profile/avatar}.
-     * Invia {@code If-None-Match} se {@code ifNoneMatchHash} è presente per ricevere {@code 304 Not Modified}
-     * a 0 byte quando l'avatar non è cambiato.
-     */
     public BinaryResult downloadAvatarImage(String token, String ifNoneMatchHash) throws Exception {
-        if (baseUrl.isEmpty()) {
-            throw new IllegalArgumentException("Inserisci prima l'indirizzo del server Diamond Sync System.");
-        }
-        String lowerUrl = baseUrl.toLowerCase(Locale.ROOT);
-        boolean isPrivateLan = isPrivateLanHost(lowerUrl);
-        if (!allowInsecureDebug && !isPrivateLan && !lowerUrl.startsWith("https://")) {
-            throw new IllegalArgumentException("HTTPS obbligatorio per server pubblici: usa un indirizzo https://.");
-        }
-
+        validateServerUrl(baseUrl);
         HttpURLConnection conn = null;
         try {
             URL url = new URL(baseUrl + "/api/v1/profile/avatar");
             conn = (HttpURLConnection) url.openConnection();
-            if ((allowInsecureDebug || isPrivateLan) && conn instanceof HttpsURLConnection) {
-                applyDebugTrustAll((HttpsURLConnection) conn);
-            }
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Accept", "image/png, image/jpeg, image/webp, image/*");
+            conn.setRequestProperty("Connection", "close");
             if (token != null && !token.isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + token);
             }
@@ -299,7 +337,7 @@ public class DiamondSyncClient {
             if (code == 304 || code < 200 || code >= 300) {
                 return new BinaryResult(code, null, etag, contentType, updatedAt);
             }
-            byte[] data = readStreamBytes(conn.getInputStream());
+            byte[] data = readStreamBytesBounded(conn.getInputStream(), MAX_AVATAR_RESPONSE_BYTES);
             return new BinaryResult(code, data, etag, contentType, updatedAt);
         } finally {
             if (conn != null) conn.disconnect();
@@ -308,7 +346,6 @@ public class DiamondSyncClient {
 
     // ==================== HELPER SERIALIZZAZIONE STOCK ====================
 
-    /** Serializza gli articoli nei 5 campi attesi dal server (senza {@code id} locale e con quantità >= 0). */
     public static JSONArray itemsToJsonArray(List<StockItem> items) {
         JSONArray arr = new JSONArray();
         if (items == null) return arr;
@@ -328,7 +365,6 @@ public class DiamondSyncClient {
         return arr;
     }
 
-    /** Serializza le sole chiavi logiche richieste per l'array {@code delete} di {@code /api/v1/stock/diff}. */
     public static JSONArray deleteKeysToJsonArray(List<StockItem> items) {
         JSONArray arr = new JSONArray();
         if (items == null) return arr;
@@ -345,7 +381,6 @@ public class DiamondSyncClient {
         return arr;
     }
 
-    /** Converte l'array JSON {@code items} ricevuto dal server in una lista di {@link StockItem}. */
     public static List<StockItem> parseStockItems(JSONArray arr) {
         List<StockItem> list = new ArrayList<>();
         if (arr == null) return list;
@@ -365,38 +400,23 @@ public class DiamondSyncClient {
         return list;
     }
 
-    // ==================== MOTORE HTTP & CONTROLLO HTTPS ====================
+    // ==================== MOTORE HTTP SICURO ====================
 
     private ApiResult request(String method, String path, String bearerToken,
                               JSONObject body, String methodOverride) throws Exception {
-        if (baseUrl.isEmpty()) {
-            throw new IllegalArgumentException("Inserisci prima l'indirizzo del server Diamond Sync System.");
-        }
-
-        String lowerUrl = baseUrl.toLowerCase(Locale.ROOT);
-        if (!lowerUrl.startsWith("https://") && !lowerUrl.startsWith("http://")) {
-            throw new IllegalArgumentException("Indirizzo server non valido: deve iniziare con https:// o http://.");
-        }
-        boolean isPrivateLan = isPrivateLanHost(lowerUrl);
-        if (!allowInsecureDebug && !isPrivateLan && !lowerUrl.startsWith("https://")) {
-            throw new IllegalArgumentException(
-                    "HTTPS obbligatorio per server pubblici: usa un indirizzo https://.");
-        }
+        validateServerUrl(baseUrl);
 
         long startedAt = System.currentTimeMillis();
         HttpURLConnection conn = null;
         try {
             URL url = new URL(baseUrl + path);
             conn = (HttpURLConnection) url.openConnection();
-
-            if ((allowInsecureDebug || isPrivateLan) && conn instanceof HttpsURLConnection) {
-                applyDebugTrustAll((HttpsURLConnection) conn);
-            }
-
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod(method);
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Connection", "close");
             if (bearerToken != null && !bearerToken.isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
             }
@@ -415,16 +435,17 @@ public class DiamondSyncClient {
 
             int code = conn.getResponseCode();
             long elapsedMs = System.currentTimeMillis() - startedAt;
-            InputStream stream = (code >= 200 && code < 400)
+            if (code >= 300 && code < 400) {
+                throw new Exception("Reindirizzamento non consentito su endpoint API.");
+            }
+            InputStream stream = (code >= 200 && code < 300)
                     ? conn.getInputStream()
                     : conn.getErrorStream();
-            String raw = readStreamUtf8(stream);
+            String raw = readStreamUtf8Bounded(stream, MAX_JSON_RESPONSE_BYTES);
 
-            // Salva dump diagnostico (mascherando il token in caso di login/refresh)
             String dumpBody = path.contains("/auth/") ? "(risposta auth nascosta per sicurezza)" : raw;
-            String meta = (methodOverride != null ? methodOverride : method) + " " + baseUrl + path
-                    + "\nHTTP: " + code + " | Latenza: " + elapsedMs + " ms"
-                    + " | HTTPS strict: " + (!allowInsecureDebug);
+            String meta = (methodOverride != null ? methodOverride : method) + " " + path
+                    + "\nHTTP: " + code + " | Latenza: " + elapsedMs + " ms";
             AppLogger.setLastSyncDump(meta, dumpBody);
 
             JSONObject json;
@@ -441,60 +462,27 @@ public class DiamondSyncClient {
         }
     }
 
-    /**
-     * Disattiva la verifica TLS/hostname esclusivamente sulla connessione indicata
-     * (utilizzato solo quando la Modalità Debug è attiva per server LAN con certificati autofirmati).
-     */
-    private static void applyDebugTrustAll(HttpsURLConnection httpsConn) throws Exception {
-        TrustManager[] trustAll = new TrustManager[]{
-                new X509TrustManager() {
-                    @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-                    @Override public void checkClientTrusted(X509Certificate[] chain, String authType) {}
-                    @Override public void checkServerTrusted(X509Certificate[] chain, String authType) {}
-                }
-        };
-        SSLContext sc = SSLContext.getInstance("TLS");
-        sc.init(null, trustAll, new SecureRandom());
-        httpsConn.setSSLSocketFactory(sc.getSocketFactory());
-        httpsConn.setHostnameVerifier((hostname, session) -> true);
-    }
-
-    private static byte[] readStreamBytes(InputStream is) throws Exception {
+    private static byte[] readStreamBytesBounded(InputStream is, int maxBytes) throws Exception {
         if (is == null) return new byte[0];
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (InputStream in = is) {
-            byte[] buf = new byte[4096];
+            byte[] buf = new byte[8192];
+            int total = 0;
             int n;
             while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) {
+                    throw new Exception("Risposta del server oltre il limite di sicurezza.");
+                }
                 out.write(buf, 0, n);
             }
         }
         return out.toByteArray();
     }
 
-    private static String readStreamUtf8(InputStream is) throws Exception {
-        if (is == null) return "";
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                sb.append(line);
-            }
-        }
-        return sb.toString();
-    }
-
-    private static boolean isPrivateLanHost(String lowerUrl) {
-        try {
-            String host = new URL(lowerUrl).getHost().toLowerCase(Locale.ROOT);
-            return "localhost".equals(host)
-                    || "127.0.0.1".equals(host)
-                    || "10.0.2.2".equals(host)
-                    || host.startsWith("192.168.")
-                    || host.startsWith("10.");
-        } catch (Exception e) {
-            return false;
-        }
+    private static String readStreamUtf8Bounded(InputStream is, int maxBytes) throws Exception {
+        byte[] bytes = readStreamBytesBounded(is, maxBytes);
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     private static String safe(String s) {

@@ -528,6 +528,10 @@ public class AiTabController {
             ui.toast("Seleziona prima una foto.");
             return;
         }
+        if (!host.getPrefs().isPrivacyConsentAccepted()) {
+            ui.toast("Attiva prima il consenso privacy Google Gemini in Impostazioni → Permessi e Privacy.");
+            return;
+        }
         String apiKey = host.getPrefs().getApiKey();
         if (apiKey.isEmpty()) {
             ui.toast("Inserisci la Gemini API Key nelle Impostazioni.");
@@ -555,6 +559,10 @@ public class AiTabController {
         if (selectedInputUri == null || GeminiAnalysisService.isRunning()) {
             return;
         }
+        if (!host.getPrefs().isPrivacyConsentAccepted()) {
+            ui.toast("Attiva prima il consenso privacy Google Gemini in Impostazioni → Permessi e Privacy.");
+            return;
+        }
         String apiKey = host.getPrefs().getApiKey();
         if (apiKey.isEmpty()) {
             ui.toast("Inserisci la Gemini API Key nelle Impostazioni.");
@@ -569,7 +577,8 @@ public class AiTabController {
 
         GeminiAnalysisService.setListener(serviceListener);
         boolean started = GeminiAnalysisService.startAnalysis(
-                host, uri, isImg, fallbackMime, srcName, apiKey, brand, compareMode);
+                host, uri, isImg, fallbackMime, srcName, apiKey, brand, compareMode,
+                host.getPrefs().isPrivacyConsentAccepted());
         if (!started) {
             ui.toast("Impossibile avviare l'analisi. Riprova.");
             return;

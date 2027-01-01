@@ -15,8 +15,17 @@ import java.io.InputStream;
 /**
  * Utility per la lettura di file/URI tramite {@link android.content.ContentResolver} e per
  * la decodifica, rotazione EXIF, ridimensionamento e compressione delle immagini prima dell'invio a Gemini AI.
+ * <p>
+ * Applica limiti di sicurezza sia sui byte letti in streaming ({@value #MAX_READ_BYTES} byte)
+ * sia sui pixel sorgente delle immagini ({@value #MAX_SOURCE_PIXELS} pixel).
  */
 public class MediaHelper {
+
+    /** Limite massimo in lettura streaming da URI esterni (20 MB). */
+    public static final int MAX_READ_BYTES = 20 * 1024 * 1024;
+
+    /** Limite massimo di pixel sorgente decodificabili da un'immagine esterna (100 MP). */
+    public static final long MAX_SOURCE_PIXELS = 100_000_000L;
 
     /** Metadati essenziali (nome visualizzato e dimensione in byte) di un file selezionato via SAF. */
     public static class FileMeta {
@@ -61,36 +70,53 @@ public class MediaHelper {
                 }
             }
         } catch (Exception ignored) {
+            // I metadati SAF possono mancare su alcuni provider di terze parti: usa fallback
         }
         return new FileMeta(name, size);
     }
 
-    /** Legge integralmente i byte di un URI in memoria. */
+    /** Legge i byte di un URI in memoria applicando il limite predefinito di 20 MB durante la lettura. */
     public static byte[] readUriBytes(Context context, Uri uri) throws Exception {
-        try (InputStream is = context.getContentResolver().openInputStream(uri);
-             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+        return readUriBytes(context, uri, MAX_READ_BYTES);
+    }
+
+    /** Legge i byte di un URI in memoria interrompendo subito la lettura se supera {@code maxBytes}. */
+    public static byte[] readUriBytes(Context context, Uri uri, int maxBytes) throws Exception {
+        try (InputStream is = context.getContentResolver().openInputStream(uri)) {
             if (is == null) {
                 throw new Exception("Impossibile leggere il file selezionato.");
             }
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = is.read(buf)) != -1) {
-                bos.write(buf, 0, n);
-            }
-            return bos.toByteArray();
+            return readStreamBounded(is, maxBytes);
         }
+    }
+
+    /** Legge da uno stream applicando un limite di byte contato durante lo streaming. */
+    static byte[] readStreamBounded(InputStream is, int maxBytes) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = is.read(buf)) != -1) {
+            total += n;
+            if (total > maxBytes) {
+                throw new IllegalArgumentException(
+                        "File troppo grande (limite massimo " + (maxBytes / (1024 * 1024)) + " MB).");
+            }
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
     }
 
     /**
      * Decodifica un'immagine da URI ridimensionandola entro {@code maxSide} pixel sul lato lungo
      * e applicando automaticamente la rotazione indicata nei metadati EXIF della fotocamera.
      * <p>
-     * Utilizza una decodifica a due passaggi ({@code inJustDecodeBounds} + {@code inSampleSize})
-     * per prevenire errori {@link OutOfMemoryError} con foto ad alta risoluzione.
+     * Verifica inoltre il limite massimo di pixel sorgente ({@value #MAX_SOURCE_PIXELS}) prima di
+     * allocare il bitmap, prevenendo decompression bomb e {@link OutOfMemoryError}.
      */
     public static Bitmap decodeOrientedBitmap(Context context, Uri uri, int maxSide) {
         try {
-            // Passaggio 1: lettura orientamento EXIF (le foto scattate in verticale spesso sono salvate ruotate)
+            // Passaggio 1: lettura orientamento EXIF
             int rotationDegrees = 0;
             try (InputStream exifIn = context.getContentResolver().openInputStream(uri)) {
                 if (exifIn != null) {
@@ -102,9 +128,10 @@ public class MediaHelper {
                     else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) rotationDegrees = 270;
                 }
             } catch (Exception ignored) {
+                // Metadati EXIF opzionali (es. PNG o WebP privi di EXIF)
             }
 
-            // Passaggio 2: lettura delle sole dimensioni per calcolare un inSampleSize sicuro
+            // Passaggio 2: lettura dimensioni reali senza allocare i pixel
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             try (InputStream is = context.getContentResolver().openInputStream(uri)) {
@@ -113,6 +140,11 @@ public class MediaHelper {
             }
 
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            long totalPixels = (long) bounds.outWidth * (long) bounds.outHeight;
+            if (totalPixels > MAX_SOURCE_PIXELS) {
+                AppLogger.w("MEDIA", "Immagine rifiutata: dimensioni oltre il limite consentito");
+                return null;
+            }
 
             int sample = 1;
             int longest = Math.max(bounds.outWidth, bounds.outHeight);
@@ -155,8 +187,7 @@ public class MediaHelper {
 
     /**
      * Prepara una foto per l'invio a Gemini AI: orienta correttamente l'immagine, la scala a max 2048 px
-     * (ottimo compromesso tra leggibilità del testo dei tabulati e dimensione del payload) e la ricomprime in JPEG 88%.
-     * Se la decodifica Bitmap fallisce, ripiega sull'invio dei byte originali dell'URI.
+     * e la ricomprime in JPEG 88%. Se la decodifica Bitmap fallisce, ripiega sulla lettura limitata dell'URI.
      */
     public static PreparedPayload prepareImageForAi(Context context, Uri uri, String fallbackMime)
             throws Exception {
@@ -164,7 +195,7 @@ public class MediaHelper {
         if (bmp == null) {
             String safeMime = (fallbackMime != null && fallbackMime.startsWith("image/"))
                     ? fallbackMime : "image/jpeg";
-            return new PreparedPayload(readUriBytes(context, uri), safeMime);
+            return new PreparedPayload(readUriBytes(context, uri, GeminiClient.MAX_INPUT_BYTES), safeMime);
         }
         try {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();

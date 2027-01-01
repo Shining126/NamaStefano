@@ -679,6 +679,25 @@ public class StockDbHelper extends SQLiteOpenHelper {
         getWritableDatabase().delete(TABLE_DIFF_HISTORY, null, null);
     }
 
+    /** Elimina atomicamente tutti i dati di tutte le tabelle locali ed esegue VACUUM (usato da "Cancella tutto"). */
+    public void clearAllTables() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete(TABLE_STOCK, null, null);
+            db.delete(TABLE_SNAPSHOTS, null, null);
+            db.delete(TABLE_DIFF_HISTORY, null, null);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        try {
+            db.execSQL("VACUUM");
+        } catch (Exception ignored) {
+            // VACUUM è best-effort per recuperare spazio su disco dopo lo svuotamento
+        }
+    }
+
     /** Restituisce il numero totale di eventi registrati nello storico Movimenti ({@code diff_history}). */
     public int getDiffEventCount() {
         SQLiteDatabase db = getReadableDatabase();

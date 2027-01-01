@@ -72,7 +72,23 @@ public class LocalFileProvider extends ContentProvider {
         if (last == null || last.trim().isEmpty()) {
             throw new FileNotFoundException("Nome file mancante nell'URI.");
         }
-        return getCameraFile(ctx, last);
+        File baseDir = new File(ctx.getCacheDir(), CAMERA_SUBDIR);
+        if (!baseDir.exists()) {
+            baseDir.mkdirs();
+        }
+        File candidate = getCameraFile(ctx, last);
+        try {
+            String baseCanonical = baseDir.getCanonicalPath() + File.separator;
+            String realCanonical = candidate.getCanonicalPath();
+            if (!realCanonical.startsWith(baseCanonical)) {
+                throw new FileNotFoundException("Percorso file non consentito.");
+            }
+        } catch (FileNotFoundException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new FileNotFoundException("Verifica percorso file fallita.");
+        }
+        return candidate;
     }
 
     @Override
